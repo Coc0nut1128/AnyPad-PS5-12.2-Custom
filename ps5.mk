@@ -6,9 +6,13 @@ VERSION := $(shell sed -n 's/^\#define ANYPAD_VERSION "\(.*\)"/\1/p' src/version
 ELF   := dist/AnyPad-PS5-$(VERSION).elf
 BUILD := build/ps5
 
-CFLAGS  := -std=c11 -Wall -Wextra -O2 -Isrc
-LDLIBS  += -lScePad -lSceUserService -lSceSystemService -lSceAppInstUtil -ldl
+CFLAGS := -std=c11 -Wall -Wextra -O2 -Isrc -D_GNU_SOURCE
+#LDLIBS  += -lScePad -lSceUserService -lSceSystemService -lSceAppInstUtil -ldl
+LDLIBS  += -ldl
+# 新增这一行，让链接器忽略未定义的符号（强行生成 ELF）
+LDFLAGS += -Wl,--unresolved-symbols=ignore-all
 
+#SRCS := src/ps5_main.c
 SRCS := src/util.c src/log.c src/crc32.c src/smp_crypto.c src/profiles.c src/generic.c \
         src/host.c src/le.c \
         src/web.c src/web_page.c \

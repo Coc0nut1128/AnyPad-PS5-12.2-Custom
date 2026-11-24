@@ -272,6 +272,11 @@ static void le_connect(host_t *h, uint8_t type, const uint8_t *addr, db_rec *bon
     /* Some controllers will not scan and connect at once. */
     send_cmd(h, OP_LE_SET_SCAN_ENABLE, off, 2);
     h->le_scanning = 0;
+    
+    // === 新增：同时停止经典蓝牙的 Inquiry 扫描，防止芯片并发冲突 ===
+    send_cmd(h, OP_INQUIRY_CANCEL, NULL, 0);
+    h->inquiring = 0;
+    // =================================================================
 
     put16(p, 0x0060);                   /* scan interval */
     put16(p + 2, 0x0030);               /* scan window */
@@ -279,12 +284,21 @@ static void le_connect(host_t *h, uint8_t type, const uint8_t *addr, db_rec *bon
     p[5] = type;
     memcpy(p + 6, addr, 6);
     p[12] = 0;                          /* our public address */
-    put16(p + 13, 6);                   /* interval 7.5 .. 15 ms */
-    put16(p + 15, 12);
+    put16(p + 13, 6);                   /* interval 7.5 ms */
+    put16(p + 15, 12);                  /* interval max 15 ms */
     put16(p + 17, 0);                   /* no latency */
     put16(p + 19, 200);                 /* supervision timeout 2 s */
     put16(p + 21, 0);
     put16(p + 23, 0);
+    // === 新增：强制白名单连接 ===
+    unsigned char wl[7];
+    wl[0] = type; // 地址类型
+    memcpy(wl + 1, addr, 6); // MAC 地址
+    send_cmd(h, 0x2012 /* LE_CLEAR_WHITE_LIST */, NULL, 0);
+    send_cmd(h, 0x2011 /* LE_ADD_DEVICE_TO_WHITE_LIST */, wl, 7);
+    p[4] = 1; // 将 Initiator Filter Policy 从 0 改为 1 (使用白名单)
+    // ============================
+    usleep(50000);
     send_cmd(h, OP_LE_CREATE_CONN, p, 25);
     log_line("le pad %s: connecting%s", addr_str(addr), bond ? "" : " to pair");
 }
@@ -351,6 +365,9 @@ static void on_advert(host_t *h, const uint8_t *r, int n)
 void le_poll(host_t *h, long now)
 {
     int want = 0, i, j;
+    // === 新增：如果在冷却期内，强制不扫描 ===
+    if (now < h->le_cooldown_until) return;
+    // ===================================
     uint8_t p[2];
 
     if (!h->le_ok) return;
@@ -390,6 +407,15 @@ void le_on_meta(host_t *h, const unsigned char *ev, int len)
         if (!l || !l->le || l->connected) break;
         if (ev[1] != 0) {
             log_line("le pad %s: connection failed (status %#04x)", addr_str(l->addr), ev[1]);
+            
+            // === 关键修复：如果被拒是因为旧密钥失效，直接遗忘设备记录，重新走全新配对 ===
+            if (ev[1] == 0x0c && l->le_s.bonded) {
+                log_line("le pad %s: stale keys rejected, forgetting device to allow re-pairing", addr_str(l->addr));
+                db_forget(h, l->addr); 
+                h->le_cooldown_until = now_ms() + 1000; // 稍微冷却 1 秒，让扫描器重新发现它
+            }
+            // =========================================================================
+            
             link_free(h, l);
             break;
         }

@@ -242,6 +242,9 @@ struct host {
     link_t *dhkey_owner;            /* the link a DHKey is being made for */
 
     long pair_until;
+    long pair_start;                /* when this pairing window started */
+    int pair_connected_count;       /* how many pads connected in this window */
+    long le_cooldown_until;        /* 新增：蓝牙 LE 冷却时间 */
     long purge_at;                  /* when stale links were last cleared */
     int inquiring;
     int dead;               /* the transport is gone */

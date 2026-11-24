@@ -3,6 +3,7 @@
 
 #include <sys/stat.h>
 #include <sys/sysctl.h>
+#include <time.h>
 #include <sys/time.h>
 #include <sys/types.h>
 
@@ -19,12 +20,31 @@ static char g_path[256];
 
 long lock_boot_time(void)
 {
+#ifdef __linux__
+    // ===== 这段只给你的 WSL (Linux) 跑测试用 =====
+    FILE *f = fopen("/proc/stat", "r");
+    if (!f) return 0;
+    
+    char line[256];
+    long btime = 0;
+    
+    while (fgets(line, sizeof(line), f)) {
+        if (sscanf(line, "btime %ld", &btime) == 1) {
+            break;
+        }
+    }
+    fclose(f);
+    
+    return btime;
+#else
+    // ===== 这段是原版，专供 PS5 (FreeBSD) 运行 =====
     int mib[2] = { CTL_KERN, KERN_BOOTTIME };
     struct timeval tv;
     size_t len = sizeof tv;
 
     if (sysctl(mib, 2, &tv, &len, NULL, 0) != 0) return 0;
     return (long)tv.tv_sec;
+#endif
 }
 
 /* Is the lock at `path` held by a copy that is really running? */

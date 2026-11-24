@@ -31,6 +31,68 @@
  * going to rest mode (read from SceSystemStateMgrInfo), so nothing of it is left half-way across a sleep.
  * Pairing: the menu's button, or create /data/anypad/pair.
  */
+#include <dlfcn.h>
+#include "sce_dynamic.h"
+#include <stddef.h>
+
+// 定义全局函数指针实体
+int (*p_scePadInit)(void) = NULL;
+int (*p_sceUserServiceInitialize)(void *) = NULL;
+int (*p_sceUserServiceGetForegroundUser)(int *) = NULL;
+int (*p_sceUserServiceGetInitialUser)(int *) = NULL;
+int (*p_scePadSetProcessPrivilege)(unsigned int) = NULL;
+int (*p_scePadVirtualDeviceAddDevice)(void *, int) = NULL;
+int (*p_scePadVirtualDeviceInsertData)(int, const void *) = NULL;
+int (*p_scePadVirtualDeviceDeleteDevice)(int) = NULL;
+int (*p_scePadOpen)(int, int, int, void *) = NULL;
+int (*p_scePadClose)(int) = NULL;
+int (*p_scePadReadState)(int, void *) = NULL;
+int (*p_scePadGetHandle)(int, int, int) = NULL;
+int (*p_sceAppInstUtilInitialize)(void) = NULL;
+int (*p_sceAppInstUtilTerminate)(void) = NULL;
+int (*p_sceAppInstUtilAppInstallTitleDir)(const char*, const char*, void*) = NULL;
+int (*p_sceAppInstUtilAppUnInstall)(const char*) = NULL;
+int (*p_sceUserServiceGetLoginUserIdList)(int list[4]) = NULL;
+int (*p_sceSystemServiceLaunchWebBrowser)(const char*, void*) = NULL;
+int (*p_scePadVirtualDeviceGetRemoteSetting)(int, void *) = NULL;
+
+__attribute__((constructor)) 
+static void preload_sce_libraries(void) {
+    void *hPad = dlopen("libScePad.sprx", RTLD_LAZY | RTLD_GLOBAL);
+    void *hUser = dlopen("libSceUserService.sprx", RTLD_LAZY | RTLD_GLOBAL);
+    void *hSys = dlopen("libSceSystemService.sprx", RTLD_LAZY | RTLD_GLOBAL);
+    void *hApp = dlopen("libSceAppInstUtil.sprx", RTLD_LAZY | RTLD_GLOBAL);
+    
+
+    if (hPad) {
+        p_scePadInit = dlsym(hPad, "scePadInit");
+        p_scePadSetProcessPrivilege = dlsym(hPad, "scePadSetProcessPrivilege");
+        p_scePadVirtualDeviceAddDevice = dlsym(hPad, "scePadVirtualDeviceAddDevice");
+        p_scePadVirtualDeviceInsertData = dlsym(hPad, "scePadVirtualDeviceInsertData");
+        p_scePadVirtualDeviceDeleteDevice = dlsym(hPad, "scePadVirtualDeviceDeleteDevice");
+        p_scePadOpen = dlsym(hPad, "scePadOpen");
+        p_scePadClose = dlsym(hPad, "scePadClose");
+        p_scePadReadState = dlsym(hPad, "scePadReadState");
+        p_scePadGetHandle = dlsym(hPad, "scePadGetHandle");
+        p_scePadVirtualDeviceGetRemoteSetting = dlsym(hPad, "scePadVirtualDeviceGetRemoteSetting");
+    }
+    if (hUser) {
+        p_sceUserServiceInitialize = dlsym(hUser, "sceUserServiceInitialize");
+        p_sceUserServiceGetForegroundUser = dlsym(hUser, "sceUserServiceGetForegroundUser");
+        p_sceUserServiceGetInitialUser = dlsym(hUser, "sceUserServiceGetInitialUser");
+        p_sceUserServiceGetLoginUserIdList = dlsym(hUser, "sceUserServiceGetLoginUserIdList");
+    }
+    if (hSys) {
+        p_sceSystemServiceLaunchWebBrowser = dlsym(hSys, "sceSystemServiceLaunchWebBrowser");
+    }
+    if (hApp) {
+        p_sceAppInstUtilInitialize = dlsym(hApp, "sceAppInstUtilInitialize");
+        p_sceAppInstUtilTerminate = dlsym(hApp, "sceAppInstUtilTerminate");
+        p_sceAppInstUtilAppInstallTitleDir = dlsym(hApp, "sceAppInstUtilAppInstallTitleDir");
+        p_sceAppInstUtilAppUnInstall = dlsym(hApp, "sceAppInstUtilAppUnInstall");
+    }
+}
+
 #include "hci_usb.h"
 #include "host.h"
 #include "lock.h"
@@ -44,6 +106,7 @@
 #include "util.h"
 #include "version.h"
 #include "web.h"
+
 
 #include <sys/stat.h>
 #include <sys/syscall.h>
@@ -81,7 +144,7 @@ static volatile int g_retry;            /* the menu's retry button */
 static volatile int g_bt_state = WEB_BT_TRYING;
 static char g_bt_reason[200];
 
-static host_t *g_host;                  /* NULL until Bluetooth is up */
+host_t *g_host;                  /* NULL until Bluetooth is up */
 static web_t *g_web;
 static int g_vpad_ok;                   /* virtual pads are possible */
 static int g_bt_attempt;                /* Bluetooth tries made in this round */
@@ -164,6 +227,11 @@ static void bt_try(long now)
             log_line("Bluetooth ready after %d tr%s%s", attempt, attempt == 1 ? "y" : "ies",
                      g_bt_plain_creds ? ", answering only with the original credentials" : "");
             notify("AnyPad PS5: Bluetooth listo (%d mandos emparejados)", host_paired_count(g_host));
+            
+            // === 新增：开机自动开启 5 分钟扫描 ===
+            host_pair(g_host, 300);
+            // =================================
+            
             return;
         }
         hci.ops->close(hci.ctx);
@@ -219,6 +287,7 @@ int main(void)
 
     mkdir(STATE_DIR, 0755);
     log_open(LOG_PATH);
+
     log_line("AnyPad PS5 %s", ANYPAD_VERSION);
     (void)g_version_tag;
 
@@ -228,15 +297,13 @@ int main(void)
         log_close();
         return 1;
     }
-    unlink(STOP_FLAG);                  /* an old request is not for us */
-    syscall(SYS_thr_set_name, -1, "anypad");    /* how others find us */
+    unlink(STOP_FLAG);
+    syscall(SYS_thr_set_name, -1, "anypad");
     signal(SIGTERM, on_signal);
     signal(SIGINT, on_signal);
     signal(SIGHUP, on_signal);
-    signal(SIGPIPE, SIG_IGN);           /* a browser closing early */
+    signal(SIGPIPE, SIG_IGN);
 
-
-    /* The menu first: it is what explains everything that follows. */
     memset(&wc, 0, sizeof wc);
     wc.host = &g_host;
     wc.stop = &g_web_stop;
@@ -246,31 +313,26 @@ int main(void)
     wc.log_path = LOG_PATH;
     wc.version = ANYPAD_VERSION;
     wc.press_ps = web_press_ps;
+    
     g_web = web_start(&wc, WEB_PORT);
 
     local_ip(ip);
     snprintf(url, sizeof url, "http://%s:%d/", ip, WEB_PORT);
     if (g_web)
-        notify("AnyPad PS5 %s\nMenu: %s (o Contenido multimedia > AnyPad)\nAntes crea un usuario nuevo y asignale el mando cuando la consola lo pregunte. Juega con tu usuario y pulsa PS un momento para usar ese mando", ANYPAD_VERSION, url);
+        notify("AnyPad PS5 %s\nMenu: %s (o Contenido multimedia > AnyPad)", ANYPAD_VERSION, url);
     else
-        notify("AnyPad PS5 %s\nNo se pudo abrir la pagina del menu (puerto %d ocupado?)",
-               ANYPAD_VERSION, WEB_PORT);
+        notify("AnyPad PS5 %s\nNo se pudo abrir la pagina del menu (puerto %d ocupado?)", ANYPAD_VERSION, WEB_PORT);
 
     sysinfo_log();
-
-    /* The entry in the media row that opens the menu in the browser. Done
-     * before the credentials are raised for the pads, as Payload Manager does
-     * it with its own; /data/anypad/no_icon skips it, remove_icon undoes it. */
+  
     if (access(RM_ICON_FLAG, F_OK) == 0) {
         apps_remove_launcher();
         unlink(RM_ICON_FLAG);
     } else if (access(NO_ICON_FLAG, F_OK) != 0) {
         apps_install_launcher();
     }
-
-    /* Without virtual pads there is nothing to connect controllers to:
-     * Bluetooth is not touched at all, and the menu says why. */
     g_vpad_ok = vpad_init();
+  
     if (!g_vpad_ok) {
         g_bt_state = WEB_BT_FAILED;
         snprintf(g_bt_reason, sizeof g_bt_reason,
@@ -289,7 +351,6 @@ int main(void)
         web_poll(g_web);
         if (g_vpad_ok) vpad_poll(now);
 
-        /* Rest mode on its way: leave cleanly before it, not after. */
         if (now - last_power >= 200) {
             int ps = power_state();
             last_power = now;
@@ -300,7 +361,6 @@ int main(void)
             }
         }
 
-        /* The Bluetooth: tries, loss, and the menu's retry button. */
         if (g_bt_state == WEB_BT_TRYING && now >= g_bt_next) bt_try(now);
         if (g_host && host_transport_lost(g_host)) bt_lost("sin respuesta del chip");
         if (g_retry) {
@@ -320,10 +380,10 @@ int main(void)
 
     log_line("stopping: %s", why);
     web_stop(g_web);
-    host_close(g_host);                 /* our links; removes our virtual pads */
+    host_close(g_host);
     g_host = NULL;
     if (g_vpad_ok) {
-        vpad_creds_restore();           /* leave the credentials as found */
+        vpad_creds_restore();
     }
     lock_release();
     log_line("stopped");

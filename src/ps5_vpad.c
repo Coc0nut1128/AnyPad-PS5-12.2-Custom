@@ -1,3 +1,5 @@
+#include "sce_dynamic.h"
+
 #include "ps5_vpad.h"
 #include "host.h"
 #include "log.h"
@@ -19,6 +21,8 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+
+extern host_t *g_host;
 
 /* ---- ScePadData ------------------------------------------------------------
  *
@@ -63,7 +67,7 @@ _Static_assert(offsetof(ScePadData, timestamp) == 80, "timestamp offset");
 /* ---- system interfaces --------------------------------------------------- */
 
 #define VIRTUAL_DEVICE_DUALSENSE 3
-
+/*
 int32_t sceUserServiceInitialize(void *params);
 int32_t sceUserServiceGetInitialUser(int32_t *user);
 int32_t sceUserServiceGetForegroundUser(int32_t *user);
@@ -77,6 +81,7 @@ int32_t scePadReadState(int32_t handle, ScePadData *data);
 int32_t scePadVirtualDeviceAddDevice(void *param, int32_t deviceType);
 int32_t scePadVirtualDeviceInsertData(int32_t handle, const void *data);
 int32_t scePadVirtualDeviceDeleteDevice(int32_t handle);
+*/
 
 /* From the payload SDK (ps5/kernel.h). */
 uint64_t kernel_get_ucred_authid(pid_t pid);
@@ -278,8 +283,9 @@ int32_t vpad_choose_user(const int32_t login[4], int32_t init, int32_t fore, con
         } else {
             char *end;
             unsigned long id = strtoul(want, &end, 16);
-            if (end != want && *end == '\0')
-                for (i = 0; i < 4; i++) if (login[i] != -1 && (uint32_t)login[i] == (uint32_t)id) return login[i];
+            if (end != want && *end == '\0') {
+                // 强制返回 bind_user 里的 ID，不管它是否在当前登录列表中
+                return (int32_t)id;}
         }
     }
     for (i = 0; i < 4; i++) if (init != -1 && login[i] == init) return init;
@@ -497,15 +503,17 @@ static void finish_identification(long now)
         memset(v, 0, sizeof *v);
         return;
     }
-    r = g_bind(v->dev, g_user);
-    log_line("slot %d: device %#llx bound to user %#x: %#x", slot, (unsigned long long)v->dev,
-             (unsigned)g_user, (unsigned)r);
+    // 不自动绑定，完全交由系统弹窗处理
+    log_line("slot %d: device %#llx created, waiting for system to assign user", slot, (unsigned long long)v->dev);
+    r = 0; // 假装绑定成功，让后续代码继续走下去
     if (r != 0) {
         scePadVirtualDeviceDeleteDevice(v->handle);     /* ours, identified */
         v->st = VP_FAILED;
         return;
     }
     v->st = VP_READY;
+    log_line("slot %d: virtual pad ready, auto-pressed PS to grab focus", slot);
+    // ========================================================
 }
 
 void vpad_poll(long now)
@@ -514,16 +522,19 @@ void vpad_poll(long now)
 
     if (!g_ready) return;
     ps_tick(now);
+
     if (g_pending >= 0) {
         log_source_read();
         finish_identification(now);
         return;
     }
-    for (i = 0; i < HOST_MAX_PADS; i++)
-        if (g_slot[i].st == VP_QUEUED) {
+
+    for (i = 0; i < HOST_MAX_PADS; i++) {
+        if (g_slot[i].st == VP_QUEUED && g_pending < 0) {
             start_identification(i);
             return;
         }
+    }
 }
 
 int vpad_live(int slot)

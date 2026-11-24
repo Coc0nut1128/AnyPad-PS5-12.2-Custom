@@ -16,7 +16,7 @@ int log_open(const char *path)
 {
     if (!path) return 1;
     snprintf(g_path, sizeof g_path, "%s", path);
-    g_log = fopen(path, "a");
+    g_log = fopen(path, "w");
     return g_log != NULL;
 }
 

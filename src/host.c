@@ -643,6 +643,15 @@ static void sdp_finish(host_t *h, link_t *l, int ok)
     if (query == SDP_Q_IDS) {
         uint16_t vid = 0, pid = 0;
         if (ok && sdp_find_ids(l->sdp_buf, l->sdp_len, &vid, &pid)) {
+            // 新增：拦截索尼（Sony）原厂设备，防止劫持 DualSense / DualShock
+            // === 修改：只拦截 PS5 的 DualSense (PID 0x0CE6, 0x0DF2)，放过 PS4 手柄 ===
+            if (vid == 0x054C && (pid == 0x0CE6 || pid == 0x0DF2)) {
+                log_line("pad %s: is a PS5 DualSense (vid %04x pid %04x), ignoring to protect main pad", addr_str(l->addr), vid, pid);
+                link_disconnect(h, l, "PS5 Sony controller ignored");
+                return;
+            }
+            // ========================================================================
+            
             db_rec *r = db_put(h, l->addr);
             r->vid = vid;
             r->pid = pid;
@@ -771,6 +780,16 @@ void link_ready(host_t *h, link_t *l)
     info.profile = l->prof->name;
     memcpy(info.addr, l->addr, 6);
     log_line("pad %s: ready as %s in slot %d", addr_str(l->addr), l->prof->name, slot_of(h, l));
+
+    // 保留熔断
+    if (h->pair_start > 0 && now_ms() < h->pair_until) {
+        h->pair_connected_count++;
+        if (h->pair_connected_count >= 3) {
+            log_line("pairing: 3 pads connected, closing the window early");
+            h->pair_until = now_ms();
+        }
+    }
+
     if (h->ev.on_connect) h->ev.on_connect(h->ev.ud, slot_of(h, l), &info);
 }
 
@@ -1301,6 +1320,8 @@ void host_poll(host_t *h, int timeout_ms)
 int host_pair(host_t *h, int seconds)
 {
     h->pair_until = now_ms() + (long)seconds * 1000;
+    h->pair_start = now_ms();
+    h->pair_connected_count = 0;
     log_line("pairing: searching for %d s", seconds);
     return 1;
 }

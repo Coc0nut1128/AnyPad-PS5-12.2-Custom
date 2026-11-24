@@ -343,9 +343,9 @@ static int xbox_output(void *ctx, const pad_output *o, uint8_t *b, int max)
     b[3] = 0;
     b[4] = (uint8_t)(o->strong * 100 / 255);
     b[5] = (uint8_t)(o->weak * 100 / 255);
-    b[6] = 0xFF;
+    b[6] = 0xFF;  // 恢复
     b[7] = 0x00;
-    b[8] = 0xEB;
+    b[8] = 0xEB;  // 恢复
     return 9;
 }
 

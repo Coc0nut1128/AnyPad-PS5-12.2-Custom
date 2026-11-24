@@ -1,3 +1,5 @@
+#include "sce_dynamic.h"
+
 #include "ps5_apps.h"
 #include "launcher.h"
 #include "log.h"
@@ -8,10 +10,10 @@
 extern const unsigned char icon_png_data[];
 extern const unsigned int icon_png_data_len;
 
-int sceAppInstUtilInitialize(void);
-int sceAppInstUtilTerminate(void);
-int sceAppInstUtilAppInstallTitleDir(const char *title_id, const char *dir, void *reserved);
-int sceAppInstUtilAppUnInstall(const char *title_id);
+//int sceAppInstUtilInitialize(void);
+//int sceAppInstUtilTerminate(void);
+//int sceAppInstUtilAppInstallTitleDir(const char *title_id, const char *dir, void *reserved);
+//int sceAppInstUtilAppUnInstall(const char *title_id);
 
 int apps_install_launcher(void)
 {

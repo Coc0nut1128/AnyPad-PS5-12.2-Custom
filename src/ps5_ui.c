@@ -1,7 +1,9 @@
+#include "sce_dynamic.h"
+
 #include "ps5_ui.h"
 #include "log.h"
 
-int sceSystemServiceLaunchWebBrowser(const char *uri, void *reserved);
+//int sceSystemServiceLaunchWebBrowser(const char *uri, void *reserved);
 
 int ui_open_browser(const char *url)
 {
