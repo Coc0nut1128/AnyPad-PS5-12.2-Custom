@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es">
+<html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -60,54 +60,48 @@ pre { margin: 10px 0 0; max-height: 320px; overflow: auto; font-size: 12px; colo
 <body>
 <header>
   <h1><span>Any</span>Pad PS5</h1><div id="ver"></div>
-  <div id="status">conectando…</div>
+  <div id="status">Connecting... / 连接中...</div>
 </header>
 
 <main>
   <section id="btfail" hidden>
-    <h2>Bluetooth no disponible</h2>
-    <div id="btreason" class="hint"></div>
-    <div class="row" style="margin-top:10px">
-      <button id="retry" class="solid">Reintentar Bluetooth</button>
-      <span class="hint">El resto del menú y el log siguen funcionando.</span>
-    </div>
+    <h2>Bluetooth not available / 蓝牙不可用</h2>
+    <button id="retry" class="solid">Retry Bluetooth / 重试蓝牙</button>
+    <span class="hint">The rest of the menu and log still work. / 其余菜单和日志仍可用。</span>
   </section>
 
     <section>
-    <h2>Emparejar</h2>
-    <div class="hint" style="margin-bottom:10px"><b style="color:var(--orange)">Antes de empezar:</b> crea un
-      <b>usuario nuevo</b> en la consola. Cuando la consola detecte el mando y pregunte qué usuario lo usa,
-      elige ese usuario nuevo (ponle el nombre del mando, p. ej. «PS4» o «Wii»). Juega con tu usuario principal. Si tu mando <b>no es de PlayStation</b> (no tiene botón PS), pulsa el botón azul
-      <b>Pulsar PS</b> de «Mandos emparejados»: es como mantener PS. La consola mostrará un mensaje que se refiere
-      al DualSense, para recuperar la prioridad; con un mando que no es de PlayStation la prioridad vuelve al DualSense
-      y, para devolver el control al mando emparejado, vuelve a este menú y pulsa <b>Pulsar PS</b> otra vez. Si se queda en el usuario del DualSense,
-      funciona en los menús pero los juegos no lo ven.</div>
-    <div class="row">
-      <button id="pair" class="solid">Emparejar un mando (60 s)</button>
-      <span id="pairinfo" class="hint">Pon el mando en modo emparejamiento después de pulsar.</span>
-    </div>
+    <h2>Pair Controller / 配对手柄</h2>
+    <p class="note" style="line-height: 1.6;">
+      <b>Before you start / 开始之前：</b><br>
+      • Keep your original DualSense connected to the <b>main account</b>. / 请保持原装手柄连接在主账户下。<br>
+      • Load the payload, it will automatically start a 5-minute background scan. / 加载 Payload 后会自动开始 5 分钟的后台扫描。<br>
+      • Put your third-party controller into pairing mode. / 将第三方手柄置于配对模式。<br>
+      • When the user-selection screen appears, choose <b>"Quick Play / Guest"</b> or create a new user. / 当用户选择界面出现时，选择 <b>“快速游玩 / 访客”</b>或新建用户。<br>
+      <i style="color: #aaa;">* For the first pairing, wait for the Xbox guide button to stop flashing before operating. / 首次配对时，请等待 Xbox 手柄西瓜键停止闪烁后再操作。</i>
+    </p>
   </section>
 
   <section>
-    <h2>Mandos conectados</h2>
+    <h2>Connected Controllers / 已连接手柄</h2>
     <div id="pads" class="pads"></div>
   </section>
 
   <section>
-    <h2>Mandos emparejados</h2>
+    <h2>Paired Controllers / 已配对手柄</h2>
     <table id="paired"></table>
   </section>
 
   <section>
     <h2>AnyPad PS5</h2>
     <div class="row">
-      <button id="showlog">Ver log</button>
-      <button id="exit" class="solid">Salir</button>
-      <span id="exithint" class="hint">Cierra esta página; AnyPad PS5 sigue funcionando.</span>
+      <button id="showlog">View Log / 查看日志</button>
+      <button id="exit" class="solid">Exit / 退出</button>
+      <span id="exithint" class="hint">Close this page; AnyPad PS5 keeps running. / 关闭此页面，AnyPad 仍在后台运行。</span>
     </div>
     <div class="row" style="margin-top:14px">
-      <button id="stop" class="danger">Apagar AnyPad PS5 (avanzado)</button>
-      <span class="hint">Desconecta los mandos y deja el Bluetooth como estaba. Hazlo antes de volver a lanzar el ELF.</span>
+      <button id="stop" class="danger">Stop AnyPad PS5 (Advanced) / 关闭 AnyPad (高级)</button>
+      <span class="hint">Disconnects controllers and restores Bluetooth. Do this before re-launching the ELF. / 断开手柄并恢复蓝牙。重新加载前请先点此操作。</span>
     </div>
     <pre id="log" hidden></pre>
   </section>
@@ -151,10 +145,13 @@ function trigger(v) {
 function renderPads(pads) {
   const box = $("pads");
   box.replaceChildren();
-  if (!pads.length) { box.appendChild(el("div", "empty", "Ninguno. Enciende un mando emparejado o empareja uno nuevo.")); return; }
+  if (!pads || !pads.length) {
+    box.appendChild(el("div", "empty", "None. Turn on a paired controller. / 无。请开启已配对手柄。"));
+    return;
+  }
   for (const p of pads) {
     const c = el("div", "pad"), top = el("div", "top");
-    top.append(el("span", "name", p.profile), el("span", "slot", "J" + p.slot));
+    top.append(el("span", "name", p.profile), el("span", "slot", "P" + (p.slot + 1)));
     c.append(top, el("div", "meta", p.addr + " · " + p.vid + ":" + p.pid));
     const viz = el("div", "viz");
     viz.append(trigger(p.l2), stick(p.lx, p.ly), stick(p.rx, p.ry), trigger(p.r2));
@@ -165,7 +162,7 @@ function renderPads(pads) {
     if (p.battery >= 0) {
       const bat = el("div", "batt"), fill = el("b");
       fill.style.width = p.battery + "%";
-      bat.title = "Batería " + p.battery + "%" + (p.charging ? " (cargando)" : "");
+      bat.title = "Battery / 电量 " + p.battery + "%" + (p.charging ? " (Charging / 充电中)" : "");
       bat.appendChild(fill);
       c.appendChild(bat);
     }
@@ -176,23 +173,29 @@ function renderPads(pads) {
 function renderPaired(list, pads) {
   const t = $("paired");
   t.replaceChildren();
-  if (!list.length) { const r = t.insertRow(), d = r.insertCell(); d.className = "empty"; d.textContent = "Ninguno todavía."; return; }
+  if (!list || !list.length) {
+    const r = t.insertRow();
+    const d = r.insertCell();
+    d.className = "empty";
+    d.textContent = "None yet. / 暂无。";
+    return;
+  }
   for (const p of list) {
     const r = t.insertRow(), a = r.insertCell(), b = r.insertCell(), c = r.insertCell();
     a.append(el("span", "dot" + (p.connected ? " on" : "")), document.createTextNode(p.addr));
     b.textContent = (p.vid === "0000" && p.pid === "0000" ? "?" : p.vid + ":" + p.pid) + (p.le ? " · LE" : "");
     c.className = "r";
-    const live = (pads || []).find((x) => x.addr === p.addr);       /* connected: has a slot */
+    const live = (pads || []).find((x) => x.addr === p.addr);
     if (live) {
-      const ps = el("button", "blue", "Pulsar PS");
-      ps.title = "Para mandos que no tienen botón PS (los que no son de PlayStation): es como mantener pulsado PS";
+      const ps = el("button", "blue", "Pulsar PS / 模拟PS键");
+      ps.title = "Simulate pressing PS / 模拟按下PS键";
       ps.onclick = async () => { try { await api("POST", "/api/ps?slot=" + live.slot); } catch (e) {} };
       c.appendChild(ps);
       c.appendChild(document.createTextNode(" "));
     }
-    const f = el("button", "danger", "Olvidar");
+    const f = el("button", "danger", "Forget / 忘记");
     f.onclick = async () => {
-      if (!confirm("¿Olvidar " + p.addr + "? Tendrás que emparejarlo de nuevo.")) return;
+      if (!confirm("Forget " + p.addr + "? / 忘记该设备？")) return;
       try { await api("POST", "/api/forget?addr=" + p.addr); } catch (e) {}
       refresh();
     };
@@ -203,46 +206,49 @@ function renderPaired(list, pads) {
 async function refresh() {
   try {
     const s = await api("GET", "/api/state");
-    $("ver").textContent = s.version;
-    $("status").textContent = s.running ? "en marcha" : "sin Bluetooth";
-    $("status").className = s.running ? "on" : "off";
-    $("pairinfo").textContent = s.pairing > 0
-      ? "Buscando mandos… " + s.pairing + " s. Pon el mando en modo emparejamiento."
-      : "Pon el mando en modo emparejamiento después de pulsar.";
-    $("btfail").hidden = s.bluetooth !== "failed";
-    $("btreason").textContent = s.reason || "";
-    if (s.bluetooth === "trying") $("status").textContent = "iniciando Bluetooth…";
-    $("pair").disabled = s.pairing > 0 || s.bluetooth !== "ok";
+    
+    // 安全地更新页面元素，元素不存在就跳过，防止整个 JS 崩溃
+    if ($("ver")) $("ver").textContent = s.version;
+    if ($("status")) {
+      $("status").textContent = s.running ? "Running / 运行中" : "No Bluetooth / 无蓝牙";
+      $("status").className = s.running ? "on" : "off";
+      if (s.bluetooth === "trying") $("status").textContent = "Connecting Bluetooth... / 连接蓝牙中...";
+    }
+    if ($("btfail")) $("btfail").hidden = s.bluetooth !== "failed";
+    if ($("btreason")) $("btreason").textContent = s.reason || "";
+
+    // 渲染列表
     renderPads(s.pads);
     renderPaired(s.paired, s.pads);
   } catch (e) {
-    $("status").textContent = "sin conexión";
-    $("status").className = "off";
+    if ($("status")) {
+      $("status").textContent = "No connection / 未连接";
+      $("status").className = "off";
+    }
   }
 }
 
-$("retry").onclick = async () => { try { await api("POST", "/api/retry"); } catch (e) {} refresh(); };
-$("pair").onclick = async () => { try { await api("POST", "/api/pair"); } catch (e) {} refresh(); };
-$("exit").onclick = () => {
-  /* Only leaves the page: AnyPad PS5 keeps running. Browsers refuse to close a page they did
-     not open from a script, so fall back to going back, then say how to leave. */
+const bind = (id, fn) => { const e = $(id); if (e) e.onclick = fn; };
+
+bind("retry", async () => { try { await api("POST", "/api/retry"); } catch (e) {} refresh(); });
+bind("exit", () => {
   try { window.close(); } catch (e) {}
   setTimeout(() => { if (history.length > 1) history.back(); }, 250);
-  setTimeout(() => { $("exithint").textContent = "Si no se ha cerrado, pulsa el botón PS del mando para volver al menú de la consola."; }, 800);
-};
-$("stop").onclick = async () => {
-  if (!confirm("¿Detener AnyPad PS5? Los mandos conectados se desconectarán.")) return;
+  setTimeout(() => { $("exithint").textContent = "If not closed, press PS button on controller to return to console menu. / 如果未关闭，请按手柄 PS 键返回主机菜单。"; }, 800);
+});
+bind("stop", async () => {
+  if (!confirm("Stop AnyPad PS5? Controllers will be disconnected. / 停止 AnyPad PS5？已连接手柄将被断开。")) return;
   try { await api("POST", "/api/stop"); } catch (e) {}
-  $("status").textContent = "deteniéndose";
-};
-$("showlog").onclick = async () => {
+  $("status").textContent = "Stopping... / 正在停止...";
+});
+bind("showlog", async () => {
   const pre = $("log");
-  if (!pre.hidden) { pre.hidden = true; $("showlog").textContent = "Ver log"; return; }
+  if (!pre.hidden) { pre.hidden = true; $("showlog").textContent = "View Log / 查看日志"; return; }
   try { pre.textContent = await api("GET", "/api/log"); } catch (e) { return; }
   pre.hidden = false;
   pre.scrollTop = pre.scrollHeight;
-  $("showlog").textContent = "Ocultar log";
-};
+  $("showlog").textContent = "Hide Log / 隐藏日志";
+});
 
 refresh();
 setInterval(refresh, 1000);

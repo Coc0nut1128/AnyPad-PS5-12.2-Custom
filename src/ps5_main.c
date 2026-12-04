@@ -162,13 +162,23 @@ static void on_signal(int sig)
 static void on_connect(void *ud, int slot, const pad_info *info)
 {
     (void)ud;
-    if (vpad_add(slot)) notify("AnyPad PS5: %s conectado", info->profile);
-    else notify("AnyPad PS5: %s conectado, pero sin mando virtual (ver el log)", info->profile);
+    (void)slot;  // 加上这一行
+    log_line("pad %s connected physically, waiting for first input report to create vpad", info->profile);
 }
+
+static int g_vpad_created[HOST_MAX_PADS] = {0};
 
 static void on_state(void *ud, int slot, const pad_state *st)
 {
     (void)ud;
+    // 收到第一帧物理数据，说明手柄彻底就绪，此时再创建虚拟手柄，系统才会弹窗
+    if (!g_vpad_created[slot]) {
+        g_vpad_created[slot] = 1;
+        log_line("slot %d: first physical input received, creating virtual pad now", slot);
+        if (vpad_add(slot)) {
+            notify("AnyPad PS5: %s ready to play / 准备就绪", "Controller");
+        }
+    }
     vpad_update(slot, st);
 }
 
@@ -182,8 +192,9 @@ static int web_press_ps(int slot)
 static void on_disconnect(void *ud, int slot)
 {
     (void)ud;
+    g_vpad_created[slot] = 0;
     vpad_remove(slot);
-    notify("AnyPad PS5: mando %d desconectado", slot + 1);
+    notify("AnyPad PS5: controller %d disconnected / 手柄 %d 已断开", slot + 1, slot + 1);
 }
 
 /* ---- Bluetooth, one try at a time ------------------------------------------ */
@@ -226,7 +237,7 @@ static void bt_try(long now)
             g_bt_state = WEB_BT_OK;
             log_line("Bluetooth ready after %d tr%s%s", attempt, attempt == 1 ? "y" : "ies",
                      g_bt_plain_creds ? ", answering only with the original credentials" : "");
-            notify("AnyPad PS5: Bluetooth listo (%d mandos emparejados)", host_paired_count(g_host));
+            notify("AnyPad PS5: Bluetooth ready / 蓝牙就绪 (%d paired / 已配对)", host_paired_count(g_host));
             
             // === 新增：开机自动开启 5 分钟扫描 ===
             host_pair(g_host, 300);
@@ -243,7 +254,7 @@ static void bt_try(long now)
                  "El chip Bluetooth no responde (%d intentos, con y sin credenciales elevadas). "
                  "Detalle en el log, lineas 'diag'.", attempt);
         log_line("Bluetooth unavailable: %s", g_bt_reason);
-        notify("AnyPad PS5: el Bluetooth no responde.\nSigo activo: abre el menu para ver el motivo");
+        notify("AnyPad PS5: Bluetooth not responding / 蓝牙无响应.\nOpen menu for details / 打开菜单查看详情");
         return;
     }
     g_bt_next = now + 3000;
@@ -256,7 +267,7 @@ static void bt_lost(const char *why)
     g_host = NULL;
     g_bt_state = WEB_BT_FAILED;
     snprintf(g_bt_reason, sizeof g_bt_reason, "Se perdio el Bluetooth (%s). Pulsa Reintentar.", why);
-    notify("AnyPad PS5: se perdio el Bluetooth.\nPulsa Reintentar en el menu");
+    notify("AnyPad PS5: cannot create virtual pad / 无法创建虚拟手柄.\nCheck menu or log / 请查看菜单或日志");
 }
 
 /* ---- flags ---------------------------------------------------------------- */
@@ -274,7 +285,7 @@ static void check_flags(long now)
     if (g_host && access(PAIR_FLAG, F_OK) == 0) {
         unlink(PAIR_FLAG);
         host_pair(g_host, PAIR_SECONDS);
-        notify("AnyPad PS5: emparejando %d s. Pon el mando en modo emparejamiento", PAIR_SECONDS);
+        notify("AnyPad PS5: pairing for %d s / 配对中 %d 秒.\nPut controller in pairing mode / 请手柄进入配对模式", PAIR_SECONDS, PAIR_SECONDS);
     }
 }
 
@@ -293,7 +304,7 @@ int main(void)
 
     if (!lock_take(LOCK_PATH)) {
         log_line("another instance is running");
-        notify("AnyPad PS5: ya esta en marcha");
+        notify("AnyPad PS5: already running / 已经在运行");
         log_close();
         return 1;
     }
@@ -319,9 +330,9 @@ int main(void)
     local_ip(ip);
     snprintf(url, sizeof url, "http://%s:%d/", ip, WEB_PORT);
     if (g_web)
-        notify("AnyPad PS5 %s\nMenu: %s (o Contenido multimedia > AnyPad)", ANYPAD_VERSION, url);
+        notify("AnyPad PS5 %s\nMenu / 菜单: %s\n(Or Media > AnyPad / 或在媒体中打开)\nKeep DualSense on main user / 保持主手柄在主账户", ANYPAD_VERSION, url);
     else
-        notify("AnyPad PS5 %s\nNo se pudo abrir la pagina del menu (puerto %d ocupado?)", ANYPAD_VERSION, WEB_PORT);
+       notify("AnyPad PS5 %s\nFailed to open web menu / 无法打开网页菜单 (port %d busy? / 端口 %d 被占用?)", ANYPAD_VERSION, WEB_PORT, WEB_PORT);
 
     sysinfo_log();
   
@@ -337,7 +348,7 @@ int main(void)
         g_bt_state = WEB_BT_FAILED;
         snprintf(g_bt_reason, sizeof g_bt_reason,
                  "No se pueden crear mandos virtuales en este sistema (ver el log). No se ha tocado el Bluetooth.");
-        notify("AnyPad PS5: no se pueden crear mandos virtuales.\nVer el menu o el log. El Bluetooth no se ha tocado");
+        notify("AnyPad PS5: cannot create virtual pad / 无法创建虚拟手柄.\nCheck menu or log / 请查看菜单或日志");
     } else {
         bt_begin();
     }
@@ -356,7 +367,7 @@ int main(void)
             last_power = now;
             if (ps == POWER_GOING_TO_REST || ps == POWER_IN_REST) {
                 why = "rest mode";
-                notify("AnyPad PS5: parado por el modo reposo.\nLanzalo de nuevo al despertar");
+                notify("AnyPad PS5: stopped for rest mode / 因待机而停止.\nRun again after wake / 唤醒后请重新运行");
                 break;
             }
         }
@@ -388,6 +399,6 @@ int main(void)
     lock_release();
     log_line("stopped");
     log_close();
-    notify("AnyPad PS5: parado");
+    notify("AnyPad PS5: stopped / 已停止");
     return 0;
 }
