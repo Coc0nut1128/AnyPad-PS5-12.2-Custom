@@ -1,6 +1,6 @@
 # AnyPad PS5 (Firmware 12.20 Custom Fork)
 
-This is a custom fork of **AnyPad PS5** (originally by [sinfiltros](https://github.com/sinfiltros/AnyPad-PS5)), specifically adapted for **PS5 Firmware 12.20**. 
+This is a custom fork of **AnyPad PS5** (originally by [sinfiltros](https://github.com/sinfiltros/AnyPad-PS5)), specifically adapted for **PS5 Firmware 12.20**.(Testing under 13.6, it's still working) 
 
 Firmware 12.20 introduces strict security checks that block static `libScePad.sprx` dependencies and virtual gamepad creation. This fork implements dynamic library loading and a completely new workflow.
 
@@ -21,7 +21,7 @@ Firmware 12.20 introduces strict security checks that block static `libScePad.sp
 - **First-time pairing only**: After connecting and the PS5 user-selection screen appears, wait for the Xbox guide button to **stop flashing** before trying to operate the menu. (This is a handshake limitation of the Xbox LE protocol).
 
 ### 3. Daily Use (After a Successful Pair)
-- **No pairing mode needed**: Simply press the Xbox guide button to power it on. It will **connect instantly** (within ~1 second) and the controller will be ready to use.
+- **No pairing mode needed**: Simply press the Xbox guide button to power it on. It will **connect instantly** and the controller will be ready to use.
 - Your DualSense remains on P1 (main account), and the Xbox controller becomes P2 (guest or secondary account).
 
 ---
