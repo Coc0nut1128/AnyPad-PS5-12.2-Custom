@@ -49,6 +49,9 @@ int  host_pair(host_t *h, int seconds);
  * connected or takes no output. */
 int  host_set_output(host_t *h, int slot, const pad_output *out);
 
+/* Same, but only the two motors change; light and player colour stay. */
+int  host_set_rumble(host_t *h, int slot, uint8_t strong, uint8_t weak);
+
 int  host_connected(const host_t *h, int slot);
 int  host_paired_count(const host_t *h);
 

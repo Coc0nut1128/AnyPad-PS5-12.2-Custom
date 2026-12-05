@@ -39,7 +39,8 @@ Firmware 12.20 introduces strict security checks that block static `libScePad.sp
 
 ## ⚠️ Known Issues
 
-- **No Vibration**: The PS5 firmware does not expose the real-time HID Output Report for virtual devices in user-space. The `RemoteSetting` API only provides a static config snapshot, not real-time rumble data. Implementing vibration would require kernel-level hooks.
+- **Vibration (partial)**: classic rumble works for games that call `scePadSetVibration`. The payload finds that function by symbol NID in the game's relocation table, swaps its GOT slot for a small stub, and forwards the two motor values to the Bluetooth pad. Games that drive the DualSense through audio haptics (e.g. Astro Bot) send zero here, and PS4 titles running through the compatibility layer use a different call path; neither is covered. The game-handle-to-virtual-pad mapping is not implemented yet, so a game that rumbles the DualSense through the classic API may also rumble the virtual pad. `/data/anypad/vibration` (`off` / `dryrun`) controls the feature, `/data/anypad/vib_debug` turns on verbose logs.
+
 - **First Xbox Pairing Delay**: On the very first pairing, the Xbox controller requires a few seconds for the LE handshake to complete.
 
 ---

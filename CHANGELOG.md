@@ -1,9 +1,22 @@
 # Changelog
 
-Every ELF is `dist/AnyPad-PS5-<version>.elf`, with a `.sha256` beside it. The
-version is set in `src/version.h` and is also in the first line of the log, in
-the start-up notification, on the web page, and in the binary
-(`strings AnyPad-PS5-*.elf | grep anypad-version`).
+## 2.0.0
+
+- **Vibration (classic rumble)**: the payload finds `scePadSetVibration` in the game
+  process by its symbol NID in the module's relocation table, replaces that GOT slot
+  with a small stub that records the two motor values and then tail-calls the original
+  function. AnyPad polls the mailbox and sends the values to the Bluetooth pad. It sends
+  `0,0` when the samples stop or the game exits, so the motors do not stay on.
+- **Working after an account switch**: when a new game process appears, the virtual pad
+  is re-created so the game enumerates it after start-up instead of missing it.
+- **Config**: `/data/anypad/vibration` - `off` disables the feature, `dryrun` only
+  identifies and logs (no hooks). `/data/anypad/vib_debug` - verbose diagnostics.
+- **Known limits**: only games that use `scePadSetVibration` (classic motors) are
+  covered; audio-haptics titles (e.g. Astro Bot) and PS4 compatibility titles are not.
+  `game handle -> virtual pad` mapping is not implemented yet, so a game that drives
+  the DualSense through the classic motor API may also make the virtual pad vibrate.
+- **Fixed**: a game process that reused a pid, kernel `struct proc` address or module
+  list head was treated as already seen, so no hooks were installed for it.
 
 ## 0.5.5-beta
 

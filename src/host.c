@@ -1326,6 +1326,22 @@ int host_pair(host_t *h, int seconds)
     return 1;
 }
 
+int host_set_rumble(host_t *h, int slot, uint8_t strong, uint8_t weak)
+{
+    link_t *l;
+
+    if (slot < 0 || slot >= HOST_MAX_PADS) return 0;
+    l = &h->links[slot];
+    if (!l->used || !l->ready) return 0;
+    if (l->out.strong == strong && l->out.weak == weak) {
+        if (!strong && !weak) return 1;          /* already off */
+        if (now_ms() - l->t_out < 250) return 1; /* still fresh */
+    }
+    l->out.strong = strong;
+    l->out.weak = weak;
+    return send_output(h, l);
+}
+
 int host_set_output(host_t *h, int slot, const pad_output *out)
 {
     link_t *l;

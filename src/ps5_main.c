@@ -105,6 +105,7 @@ static void preload_sce_libraries(void) {
 #include "ps5_vpad.h"
 #include "util.h"
 #include "version.h"
+#include "vib.h"
 #include "web.h"
 
 
@@ -335,6 +336,7 @@ int main(void)
        notify("AnyPad PS5 %s\nFailed to open web menu / 无法打开网页菜单 (port %d busy? / 端口 %d 被占用?)", ANYPAD_VERSION, WEB_PORT, WEB_PORT);
 
     sysinfo_log();
+    vib_init();
   
     if (access(RM_ICON_FLAG, F_OK) == 0) {
         apps_remove_launcher();
@@ -361,6 +363,7 @@ int main(void)
         now = now_ms();
         web_poll(g_web);
         if (g_vpad_ok) vpad_poll(now);
+        vib_poll(now);
 
         if (now - last_power >= 200) {
             int ps = power_state();

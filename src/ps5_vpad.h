@@ -32,12 +32,24 @@ int  vpad_add(int slot);
 void vpad_poll(long now);
 int  vpad_live(int slot);
 
+/* Slot whose virtual device has this libScePad handle, or -1. */
+int  vpad_slot_for_handle(uint32_t handle);
+int  vpad_live_count(void);
+int  vpad_first_live(void);
+
 void vpad_update(int slot, const pad_state *st);
+
+/* Did this slot's virtual pad receive a frame with that timestamp? */
+int vpad_matches_timestamp(int slot, uint64_t stamp);
 
 /* Holds PS on the virtual pad for `ms` milliseconds (the menu's PS button).
  * 0 if the slot has no live virtual pad. */
 int  vpad_press_ps(int slot, int ms);
 void vpad_remove(int slot);
+
+/* Re-create every ready virtual pad. Games only pick up pads that appear
+ * while they are running, so this is done when a game starts. */
+void vpad_cycle_all(void);
 
 /* The user's own DualSense, read only. Returns 0 if it cannot be read;
  * vpad_physical_error() then says why (a libScePad error, or 0xFFFF0001 not

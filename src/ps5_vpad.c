@@ -114,6 +114,8 @@ typedef struct {
     pad_state last;             /* the pad's latest state, resent while PS is held from the menu */
     long ps_until;              /* ms; PS is added to the frames until then (0: not held) */
     int ps_active;              /* a frame with PS went out and the release is still to be sent */
+    uint64_t ts[4];             /* timestamps of the last frames we inserted */
+    unsigned ts_i;
 } vslot;
 
 static mbus_bind_fn g_bind;
@@ -481,7 +483,6 @@ static void finish_identification(long now)
 {
     vslot *v = &g_slot[g_pending];
     int slot = g_pending;
-    int32_t r;
 
     if (g_matches == 0 && now - g_t_add < T_IDENTIFY) return;
     if (g_matches == 1 && now - g_t_match < T_AMBIGUITY && now - g_t_add < T_IDENTIFY) return;
@@ -503,16 +504,12 @@ static void finish_identification(long now)
         memset(v, 0, sizeof *v);
         return;
     }
-    // 不自动绑定，完全交由系统弹窗处理
+    /* Leave the user assignment to the system dialog. Binding it ourselves
+     * with sceMbusBindDeviceWithUserId() "succeeds" but then takes the
+     * account's controller routing with it (seen on 13.60). */
     log_line("slot %d: device %#llx created, waiting for system to assign user", slot, (unsigned long long)v->dev);
-    r = 0; // 假装绑定成功，让后续代码继续走下去
-    if (r != 0) {
-        scePadVirtualDeviceDeleteDevice(v->handle);     /* ours, identified */
-        v->st = VP_FAILED;
-        return;
-    }
     v->st = VP_READY;
-    log_line("slot %d: virtual pad ready, auto-pressed PS to grab focus", slot);
+    log_line("slot %d: virtual pad ready", slot);
     // ========================================================
 }
 
@@ -540,6 +537,32 @@ void vpad_poll(long now)
 int vpad_live(int slot)
 {
     return slot >= 0 && slot < HOST_MAX_PADS && g_slot[slot].st == VP_READY;
+}
+
+/* Which slot owns this libScePad handle (the virtual device id). */
+int vpad_slot_for_handle(uint32_t handle)
+{
+    int i;
+
+    for (i = 0; i < HOST_MAX_PADS; i++)
+        if (g_slot[i].st == VP_READY && (uint32_t)g_slot[i].handle == handle) return i;
+    return -1;
+}
+
+int vpad_live_count(void)
+{
+    int i, n = 0;
+
+    for (i = 0; i < HOST_MAX_PADS; i++) if (g_slot[i].st == VP_READY) n++;
+    return n;
+}
+
+int vpad_first_live(void)
+{
+    int i;
+
+    for (i = 0; i < HOST_MAX_PADS; i++) if (g_slot[i].st == VP_READY) return i;
+    return -1;
 }
 
 /* One frame to the virtual pad: the pad's state, with PS added while the menu
@@ -582,12 +605,25 @@ static void send_frame(int slot, const pad_state *st)
     d.connectedCount = 1;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     d.timestamp = (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
+    g_slot[slot].ts[g_slot[slot].ts_i & 3] = d.timestamp;
+    g_slot[slot].ts_i++;
 
     if (scePadVirtualDeviceInsertData(g_slot[slot].handle, &d) != 0) {
         /* Stop feeding a device that refuses: it may not be ours any more. */
         log_line("slot %d: the virtual pad refused input, stopped feeding it", slot);
         g_slot[slot].st = VP_FAILED;
     }
+}
+
+/* The timestamp of the last frame this slot's virtual pad received, so the
+ * read hook can tell which game handle belongs to it. */
+int vpad_matches_timestamp(int slot, uint64_t stamp)
+{
+    int i;
+
+    if (slot < 0 || slot >= HOST_MAX_PADS || !stamp) return 0;
+    for (i = 0; i < 4; i++) if (g_slot[slot].ts[i] == stamp) return 1;
+    return 0;
 }
 
 void vpad_update(int slot, const pad_state *st)
@@ -620,6 +656,21 @@ static void ps_tick(long now)
         if (v->ps_until && now >= v->ps_until) v->ps_until = 0;       /* released */
         send_frame(i, &v->last);
         if (!v->ps_until) v->ps_active = 0;
+    }
+}
+
+/* Games hand themselves the devices that exist when they start; a pad
+ * created before that is often not picked up, while one that appears
+ * afterwards is (a manual reconnect proves it). */
+void vpad_cycle_all(void)
+{
+    int i;
+
+    for (i = 0; i < HOST_MAX_PADS; i++) {
+        if (g_slot[i].st != VP_READY) continue;
+        log_line("slot %d: refreshing the virtual pad for the game", i);
+        vpad_remove(i);
+        vpad_add(i);
     }
 }
 
