@@ -1,6 +1,6 @@
 # AnyPad PS5 (Firmware 12.20 Custom Fork)
 
-This is a custom fork of **AnyPad PS5** (originally by [sinfiltros](https://github.com/sinfiltros/AnyPad-PS5)), specifically adapted for **PS5 Firmware 12.20**.(Testing under 13.6, it's still working) 
+This is a custom fork of **AnyPad PS5** (originally by [sinfiltros](https://github.com/sinfiltros/AnyPad-PS5)), specifically adapted for **PS5 Firmware 12.20** (tested on 12.20 and 13.60).
 
 Firmware 12.20 introduces strict security checks that block static `libScePad.sprx` dependencies and virtual gamepad creation. This fork implements dynamic library loading and a completely new workflow.
 
@@ -15,33 +15,72 @@ Firmware 12.20 introduces strict security checks that block static `libScePad.sp
 - **User account**: You don't need to create one in advance. When the console prompts you to assign the new controller, you can create a new user on the spot, or simply select **"Quick Play / Guest"**.
 
 ### 2. Pairing a Third-Party Controller
-- Load `AnyPad-PS5-12.2.elf` via your payload manager (e.g., etaHEN).
-- **Auto-Scan**: The payload automatically starts a **5-minute background pairing window** (with an early-stop limit of 3 connected devices).
-- Put your third-party controller (e.g., Xbox) into pairing mode (hold the top pair button until it flashes quickly).
-- **First-time pairing only**: After connecting and the PS5 user-selection screen appears, wait for the Xbox guide button to **stop flashing** before trying to operate the menu. (This is a handshake limitation of the Xbox LE protocol).
+- Load `AnyPad-PS5-2.1.0.elf` via your payload manager (e.g., etaHEN).
+- **Auto-Scan**: the payload opens a **5-minute background pairing window** at start-up. It closes early once four controllers are connected (`HOST_MAX_PADS`).
+- Put your third-party controller into pairing mode (e.g. hold the Xbox pair button until it flashes quickly).
+- **Bluetooth LE Xbox controllers, first pairing only**: after the console reports the controller as connected, its guide button can keep flashing and the controller sends nothing for **about two minutes**. This is that controller's own pairing-mode exit timing, not something the payload can shorten; nothing else is blocked while it happens. **Wait until the guide button goes solid** - the console's user-selection screen appears then, and the controller is immediately usable. It happens once per pairing; afterwards, pressing the guide button reconnects instantly. It is specific to this controller family: pinning this down took weeks of logs, and no other pad has shown it.
 
 ### 3. Daily Use (After a Successful Pair)
-- **No pairing mode needed**: Simply press the Xbox guide button to power it on. It will **connect instantly** and the controller will be ready to use.
-- Your DualSense remains on P1 (main account), and the Xbox controller becomes P2 (guest or secondary account).
+- **No pairing mode needed**: simply press the guide button to power the controller on. It connects instantly.
+- **Press any button once after it reconnects**: the console's user-selection screen appears
+  when the controller sends its first input, and an Xbox controller sends nothing until it
+  is touched. One button press is all it takes; see the note under Known Issues for why it
+  is not created at connect time.
+- Your DualSense stays on P1 (main account) and the AnyPad controller becomes P2 (guest or secondary account).
+- Up to **four** controllers can be used at once (`HOST_MAX_PADS` in `src/host.h`).
 
 ---
 
 ## 🛠️ Technical Fixes in This Fork
 
 1. **Dynamic SPRX Loading (`dlopen`)**: Firmware 12.20 kills any ELF that statically links `libScePad.sprx`. We bypass this by dynamically loading system libraries at runtime via `dlopen` and assigning function pointers.
-2. **Whitelist Forced Connection**: Fixes the `0x0c` (Connection Rejected) error. The payload now adds the target MAC address to the HCI white list before initiating the connection.
-3. **Silent Auto-Scan**: Replaced the web-button pairing with a background inquiry. It stops early if 3 devices are connected.
-4. **Native User Selection**: Removed the hardcoded `bind_user` logic. The system's native modal popup is used to assign the virtual device to a user.
-5. **DualSense Protection**: Added a precise `PID` filter (`0x0CE6`, `0x0DF2`) to prevent the payload from hijacking the original DualSense during the scan. DS4 controllers (`0x05C4`, `0x09CC`) are still allowed.
-6. **Log & Stability**: Changed log mode to overwrite (`"w"`) to prevent fill-up. Added a `db_forget` + 1s cooldown mechanism to prevent `0x0c` infinite loops.
+2. **Whitelist forced connection**: fixes the `0x0c` (Connection Rejected) error. The payload adds the target MAC address to the HCI white list before initiating the connection.
+3. **Silent auto-scan**: the web-button pairing is replaced by a background inquiry, which stops early when the console already has four controllers.
+4. **Native user selection**: no hardcoded account binding; the system's own modal assigns the virtual device to a user (`/data/anypad/bind_user` can still force one).
+5. **DualSense protection**: a precise PID filter (`0x0CE6`, `0x0DF2`) keeps the payload from hijacking the original DualSense during the scan. DS4 controllers (`0x05C4`, `0x09CC`) are still allowed.
+6. **Log & stability**: the log is overwritten on each start so it cannot fill the disk; a `db_forget` + cooldown avoids `0x0c` retry loops; a controller in pairing mode is paired again instead of being connected with a stale key.
+
+## 📳 Vibration
+
+Classic rumble works for games that call `scePadSetVibration`. The payload finds that
+function by symbol NID in the game's relocation table, swaps its GOT slot for a small
+stub, and forwards the two motor values to the Bluetooth controller. The handle a game
+vibrates is matched to *its* virtual pad by comparing the pad data the game read back
+with the frames the virtual pad inserted, so a game that rumbles the DualSense through
+the classic API leaves the AnyPad controller alone, and two controllers rumble
+independently.
+
+- `/data/anypad/vibration` - `off` disables the feature, `dryrun` only identifies and logs.
+- `/data/anypad/vib_debug` - verbose logs (NID, GOT slots, per-hook detail).
+- `/data/anypad/vpad_when` - when the virtual pad is created: `input` (default, on the
+  controller's first input report), `connect` (as soon as the link is up - **not
+  recommended**: it freezes the console while the controller cannot answer the account
+  dialog), or absent for `auto` (= `input`).
 
 ---
 
 ## ⚠️ Known Issues
 
-- **Vibration (partial)**: classic rumble works for games that call `scePadSetVibration`. The payload finds that function by symbol NID in the game's relocation table, swaps its GOT slot for a small stub, and forwards the two motor values to the Bluetooth pad. Games that drive the DualSense through audio haptics (e.g. Astro Bot) send zero here, and PS4 titles running through the compatibility layer use a different call path; neither is covered. The game-handle-to-virtual-pad mapping is not implemented yet, so a game that rumbles the DualSense through the classic API may also rumble the virtual pad. `/data/anypad/vibration` (`off` / `dryrun`) controls the feature, `/data/anypad/vib_debug` turns on verbose logs.
-
-- **First Xbox Pairing Delay**: On the very first pairing, the Xbox controller requires a few seconds for the LE handshake to complete.
+- **One button press after an Xbox controller reconnects**: when the controller is switched
+  back on with the guide button (not paired again), the console's user-selection screen
+  appears only once the controller sends its first input report, and an Xbox controller
+  stays silent until it is touched. The virtual pad is deliberately not created earlier:
+  a virtual device that exists while its controller cannot answer the account dialog
+  **freezes the console** (measured: 107 seconds with nothing operable). The two cases can
+  be told apart - a controller in pairing mode is the one that has to wait - so creating
+  the pad immediately on a plain reconnection is a candidate for a later version, but it
+  trades directly against that freeze and is not in 2.1.0.
+- **First pairing delay, Bluetooth LE Xbox controllers only**: see step 2 above. About
+  two minutes, once per pairing, and it does not block anything else. Classic pads
+  (the Switch Pro among them) connect as soon as they are found. Every cause on the
+  host side has been ruled out; the investigation is in `HANDOVER.md`.
+- **Audio haptics** (e.g. Astro Bot) are not covered: those games drive the DualSense
+  through the audio path and send nothing to `scePadSetVibration`.
+- **PS4 titles** running through the compatibility layer use a different call path.
+- **Two or more virtual pads**: the mapping is per handle and works for one AnyPad plus
+  one DualSense (verified). With **two or more AnyPad controllers at once** it has not
+  been verified, and the marker-only matching level is skipped once two virtual pads
+  exist. Please open an issue with a log if you try it.
 
 ---
 

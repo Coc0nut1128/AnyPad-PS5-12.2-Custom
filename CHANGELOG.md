@@ -1,5 +1,62 @@
 # Changelog
 
+## 2.1.0
+
+**Vibration now reaches the pad the game meant to rumble.** Until 2.0.0 a game's motor
+commands were sent to whichever virtual pad happened to be there; with one AnyPad pad
+and one DualSense, a game driving the DualSense made the AnyPad pad shake too.
+
+A game knows a pad only as a libScePad handle, and on 13.60 that handle is not the
+MBus device id, not the account, and the timestamp the system returns is written by the
+system itself - all three were tried and are dead ends. What does come back unchanged
+is the *data*: the stubs on `scePadRead`/`scePadReadState` copy the whole 120-byte
+`ScePadData` the game read into a mailbox, `ps5_vpad.c` keeps the frames it inserted,
+and a frame that matches ties the handle to a virtual pad. Three levels are tried and
+the log says which one answered: the whole frame (identical except the timestamp), the
+data bytes only, and the orientation marker `(0,0,0,1)` that no real controller reports.
+Verified on a console at the strongest level: one AnyPad pad and one DualSense, each
+rumbling on its own.
+
+- **The virtual pad is kept fed** (every 50 ms, re-sending the state the pad last sent).
+  The system answers a read of a virtual pad with no fresh data with a resting frame of
+  its own, which carries our marker but not our data; re-feeding keeps the stronger
+  levels working, which is what a second virtual pad will need.
+- **The virtual pad is created on the pad's first input report, never earlier.** A
+  virtual device that exists while its controller cannot be used opens the account
+  dialog and **freezes the console** - nothing can be operated until it is assigned,
+  and the controller it is asking about is the one that cannot answer. Measured: 107
+  seconds of a dead console.
+- **LE pads in pairing mode are paired again** instead of being connected with the key
+  on file: a controller in pairing mode advertises as discoverable (the LE flags byte),
+  and connecting it silently leaves it unusable. The Classic path always did this.
+- **One borrowed page per process** for every stub, instead of one per hook. 2.0.1
+  asked for one each, ran out of all-zero pages in the game's data segment and hooked
+  everything except `scePadSetVibration`, which left the pad with no vibration at all.
+- A handle already known to be a virtual pad is no longer condemned by a frame that
+  lacks our marker (a game reading into a struct that still holds another pad's data
+  is enough to produce one); handles are mapped per process, and a mapping is dropped
+  whenever its virtual pad is re-created.
+- `scePadRead(handle, NULL)` is left alone instead of being dereferenced.
+
+**Known issue, not fixed:** a Bluetooth LE *Xbox* controller that has just been
+*paired* stays unusable for about two minutes - guide button flashing, no input at all -
+and then starts working by itself. Reconnects are instant, and other pads are not
+affected (a Switch Pro connects as soon as it is found).
+
+Also known: after an Xbox controller is switched back on (guide button, not paired
+again), the console's user-selection screen appears only once the controller sends its
+first input report, so **a button press is needed once**. The virtual pad is not created
+before that report because a device that exists while its controller cannot answer the
+account dialog freezes the console; see `HANDOVER.md` for the fix worth trying. Everything on the host side was
+tried and ruled out (dropped notifications, radio contention from the Classic inquiry,
+connection parameters, HID Control Point, output reports, reconnecting after pairing,
+Secure Connections vs Just Works), and so was the pad's documented firmware problem: it
+is the pad's own pairing-mode exit, about 110-120 seconds, and nothing a host does
+changes it. It is a one-time cost per pairing, and it no longer freezes the console.
+
+Note: 2.0.1 to 2.0.17 were internal builds made while chasing the above. Their
+individual notes are condensed here; the investigation is written up in `HANDOVER.md`.
+
 ## 2.0.0
 
 - **Vibration (classic rumble)**: the payload finds `scePadSetVibration` in the game

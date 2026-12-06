@@ -779,18 +779,29 @@ void link_ready(host_t *h, link_t *l)
     info.pid = l->pid;
     info.profile = l->prof->name;
     memcpy(info.addr, l->addr, 6);
+    info.pairing_adv = (uint8_t)(l->pairing_adv != 0);
     log_line("pad %s: ready as %s in slot %d", addr_str(l->addr), l->prof->name, slot_of(h, l));
 
     // 保留熔断
     if (h->pair_start > 0 && now_ms() < h->pair_until) {
         h->pair_connected_count++;
-        if (h->pair_connected_count >= 3) {
-            log_line("pairing: 3 pads connected, closing the window early");
+        if (h->pair_connected_count >= HOST_MAX_PADS) {
+            log_line("pairing: %d pads connected, closing the window early",
+                     HOST_MAX_PADS);
             h->pair_until = now_ms();
         }
     }
 
     if (h->ev.on_connect) h->ev.on_connect(h->ev.ud, slot_of(h, l), &info);
+
+    /* Tell the pad the session is up. An Xbox pad keeps its guide button
+     * flashing and sends no input report until the host writes an output
+     * report: after a fresh pairing that left it unusable for a minute, or two,
+     * while the console waited for the first frame. Neutral values, so nothing
+     * moves and no light changes on the pads that use them for that. */
+    memset(&l->out, 0, sizeof l->out);
+    log_line("pad %s: neutral output report %s", addr_str(l->addr),
+             send_output(h, l) ? "sent" : "not sent");
 }
 
 /* Sends the pad's wake-up sequence one report at a time, and repeats it
@@ -799,6 +810,17 @@ void init_tick(host_t *h, link_t *l, long now)
 {
     unsigned char buf[128];
     int n;
+
+    /* A pad that has not sent a full report yet may still be waiting for the
+     * host to speak first. An Xbox pad ignores a single output report written
+     * the moment the link comes up and then stays quiet for over a minute, so
+     * keep knocking for a while before leaving it alone. */
+    if (l->ready && !l->full && l->knock < 15 && now - l->t_out >= 2000) {
+        l->knock++;
+        log_line("pad %s: no input yet, output report again (%d)",
+                 addr_str(l->addr), l->knock);
+        send_output(h, l);
+    }
 
     if (l->init_done || !l->prof->init_report) return;
     if (l->init_step < 0) {                     /* between rounds */
@@ -1309,7 +1331,11 @@ void host_poll(host_t *h, int timeout_ms)
         h->probes = 0;
     }
 
-    /* Keep searching through the pairing window, one pad at a time. */
+    /* Keep searching through the pairing window, one pad at a time.
+     *
+     * 2.0.15 suppressed this while a pad was connected, on the guess that the
+     * inquiry was starving the link. Measured: no difference at all, and it
+     * would have stopped a second Classic pad from being found. */
     if (now < h->pair_until && !h->inquiring && !linking) start_inquiry(h);
     if (now >= h->pair_until && h->inquiring) {
         send_cmd(h, OP_INQUIRY_CANCEL, NULL, 0);

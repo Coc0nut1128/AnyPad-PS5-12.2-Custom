@@ -41,13 +41,50 @@ Verificado en una PS5 fat, firmware 10.01, con el último ShadowMountPlus y kstu
 | `045e:0b00` | Xbox Elite Series 2 (Bluetooth Classic firmware) | 🧪 |
 | `045e:0b05` | Xbox Elite Series 2 (Bluetooth Classic firmware, 2nd id) | 🧪 |
 | `045e:0b0a` | Xbox Adaptive Controller (Bluetooth Classic firmware) | 🧪 |
-| `045e:0b13` | Xbox Series X|S (Bluetooth LE) | 🧪 |
+| `045e:0b13` | Xbox Series X|S (Bluetooth LE) | ✅ rumble, 2 min on first pairing |
 | `045e:0b20` | Xbox One S, current firmware (Bluetooth LE) | 🧪 |
 | `045e:0b21` | Xbox Adaptive Controller (Bluetooth LE) | 🧪 |
 | `045e:0b22` | Xbox Elite Series 2 (Bluetooth LE) | 🧪 |
 
-Bluetooth LE models need Secure Connections pairing; whether the PS5's chip supports every step is unverified.
-Los modelos Bluetooth LE necesitan emparejado con Secure Connections; si el chip de la PS5 admite todos los pasos no está verificado.
+Bluetooth LE models pair with Secure Connections (Just Works also works, and
+`/data/anypad/le_legacy` forces it). Verified on `045e:0b13` on firmware 13.60:
+pairing, input, rumble and the vibration mapping all work.
+
+**First pairing with an LE *Xbox* controller takes about two minutes to become usable.**
+This is specific to these controllers; Classic pads such as the Switch Pro connect as
+soon as they are found.
+The console reports it as paired and connected almost at once, but the controller keeps
+its guide button flashing and sends no input for roughly 110-120 seconds. It is the
+controller's own exit from pairing mode: nothing a host does changes it, and every host
+side cause was checked and ruled out (see `HANDOVER.md`). Wait for the guide button to
+go solid; the console's user-selection screen appears then, and the controller works
+immediately. After that, pressing the guide button reconnects it instantly. It is a
+one-time cost per pairing, and nothing else is blocked while it happens.
+
+On a plain **reconnection** (guide button, no pairing) **one button press is needed**: the
+user-selection screen appears when the controller sends its first input, and an Xbox
+controller stays silent until it is touched. The virtual pad is not created earlier on
+purpose - one that exists while its controller cannot answer the account dialog freezes
+the console.
+
+Los modelos Bluetooth LE se emparejan con Secure Connections (Just Works también
+funciona, y `/data/anypad/le_legacy` lo fuerza). Verificado en `045e:0b13` con firmware
+13.60: emparejado, entrada, vibración y el mapeo de vibración funcionan.
+
+**El primer emparejado de un mando Xbox LE tarda unos dos minutos en quedar utilizable.**
+Es propio de estos mandos; los mandos Classic, como el Switch Pro, conectan en cuanto se
+encuentran.
+La consola lo da por conectado enseguida, pero el mando sigue con el botón guía
+parpadeando y no envía nada durante unos 110-120 segundos. Es la salida del modo de
+emparejado del propio mando: ninguna causa del lado del host lo cambia, y se descartaron
+todas (ver `HANDOVER.md`). Espera a que el botón guía quede fijo; entonces aparece el
+selector de usuario y el mando funciona al instante. Después, pulsar el botón guía
+reconecta al momento. Es un coste único por emparejado y no bloquea nada más.
+
+Al **reconectar** (botón guía, sin volver a emparejar) hay que **pulsar un botón una vez**:
+el selector de usuario aparece cuando el mando envía su primera entrada, y un mando Xbox
+no envía nada hasta que se toca. El mando virtual no se crea antes a propósito: uno que
+existe mientras su mando no puede responder al diálogo de cuenta **congela la consola**.
 
 ## Nintendo Switch
 

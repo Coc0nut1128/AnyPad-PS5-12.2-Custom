@@ -39,8 +39,41 @@ int  vpad_first_live(void);
 
 void vpad_update(int slot, const pad_state *st);
 
-/* Did this slot's virtual pad receive a frame with that timestamp? */
-int vpad_matches_timestamp(int slot, uint64_t stamp);
+/* ---- telling the game's handles apart ---------------------------------------
+ *
+ * A game knows the virtual pad only as a libScePad handle, and the handle it
+ * passes to scePadSetVibration is what every mapping needs. Accounts, device
+ * ids and timestamps turned out to be dead ends (the system rewrites the
+ * timestamp, and the MBus device id is not the pad handle), but the *data* is
+ * ours: what we insert comes back through scePadRead/scePadReadState unchanged
+ * except for the timestamp. So the read hook copies the frame back and it is
+ * compared with the frames this file inserted. */
+
+/* Bytes of a ScePadData frame, as it travels through the hook's mailbox. */
+#define VPAD_FRAME_BYTES 120
+
+/* 1 when the frame the game read is one we inserted: equal in every byte but
+ * the timestamp, which the system writes itself. */
+int vpad_frame_matches(const unsigned char *sent, const unsigned char *read);
+
+/* 1 when the frame carries the marker send_frame always writes (orientation
+ * 0,0,0,1), which no real controller reports. Its absence is how a handle that
+ * belongs to the user's own pad is told apart from one of ours. */
+int vpad_frame_is_ours(const unsigned char *frame);
+
+/* Which slot inserted the frame just read: -1 when no slot matches, or when
+ * two of them do (identical input, so nothing is decided). `rank` says how
+ * sure: 3 the whole frame, 2 the data this file writes, 1 only the marker no
+ * real controller reports, 0 nothing. */
+int vpad_slot_for_frame(const unsigned char *frame, int *rank);
+
+/* The last frame inserted into `slot` (VPAD_FRAME_BYTES bytes), 0 if none.
+ * For the log, when a frame matches nothing. */
+int vpad_last_frame(int slot, unsigned char *out);
+
+/* Bumped whenever a virtual pad is created or removed, so a mapping learned
+ * for one device is never used for the next one. */
+unsigned vpad_generation(void);
 
 /* Holds PS on the virtual pad for `ms` milliseconds (the menu's PS button).
  * 0 if the slot has no live virtual pad. */

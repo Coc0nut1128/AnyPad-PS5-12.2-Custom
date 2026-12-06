@@ -1,60 +1,119 @@
-# AnyPad PS5 — 开发交接（2.0.0 之后）
+# AnyPad PS5 — 开发交接（2.1.0）
 
-这份文档给“下一个对话”的我用：先读完它，再读 `src/vib.c`、`src/vibhook.c`、`src/ps5_vpad.c`。
+这份文档给“下一个对话 / 下一个维护者”用：先读完它，再读 `src/vib.c`、`src/vibhook.c`、`src/ps5_vpad.c`。
+文末“排查记录”尤其重要 —— 那里列着**已经被排除的假设**，别再走一遍。
 
 ## 项目与环境
 
 - 工作区：`/home/euibiel/projects/AnyPad-PS5-English`（Windows 侧是 `\\wsl.localhost\...`）
 - 构建：`PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk make ps5`
-- 产物：`dist/AnyPad-PS5-<version>.elf`，版本写在 `src/version.h`，每次改动 +1
-- 测试机：PS5 **13.60** + **kstuff-ng v1.01**；手柄环境：一只 AnyPad 手柄 + 原生 DualSense
+- 产物：`dist/AnyPad-PS5-<version>.elf`，版本写在 `src/version.h`
+- 测试机：PS5 **13.60** + **kstuff-ng v1.01**；手柄：AnyPad 接的一只 LE Xbox 手柄 + 原生 DualSense
 - 加载：Payload Manager，ELF 放 U 盘根目录
 
-## 当前能力（2.0.0）
+## 当前能力（2.1.0）
 
-- **经典马达震动**：游戏调用 `scePadSetVibration` 时，把值转发给蓝牙手柄。
-  已验证：《33号远征队》《双影奇境》。
-- **切账号后游戏内可用**：检测到新的游戏进程时自动重建虚拟手柄，让游戏在启动后重新枚举到它。
+- **经典马达震动 + handle → 虚拟手柄映射**：游戏调 `scePadSetVibration` 时，把值转发给**它真正想震的那只**手柄。
+  一只 AnyPad 手柄 + 原生 DualSense，各自震动、互不干扰（已上机验证，映射判定到最高级）。
+- **切账号后游戏内可用**：检测到新的游戏进程时自动重建虚拟手柄。
 - **停止**：超过 1.2 秒没有新样本、或钩子进程退出时，主动发 `0,0`。
-- **双人**：在“P1 不走经典马达”的游戏里各自震；精确的 handle→vpad 映射**尚未实现**。
+- 最多 4 只手柄（`HOST_MAX_PADS`）。
 
 ## 实现要点
 
 1. **进程枚举**：遍历内核 `allproc`（`KERNEL_ADDRESS_ALLPROC`），进程身份 = `pid + struct proc 地址 + 模块链表头`（内核三者都可能复用）。
-2. **函数定位**：`nid_encode()` 算符号 NID → 遍历模块 `dynsec` 的重定位表（`symtab`/`strtab`/`pltrela`），按 NID 匹配 GOT 槽。认不出就不挂钩子。
-3. **钩子安装**：在槽附近找全零可写页 → 写入 stub → `kernel_set_vmem_protection` 加 RWX → 改 GOT 槽。
-   - `scePadSetVibration`：stub 记录 handle + 2 字节马达 + seq，然后尾调用原函数。
-   - `scePadRead` / `scePadReadState`：`call/ret` 变体，记录 handle + 返回数据里的字段（时间戳映射用，目前对不上）。
-4. **转发**：轮询信箱 → `vpad_slot_for_handle()` → `host_set_rumble()`；只有一个虚拟手柄时兜底转发；非零值每 250 ms 重发。
-5. **虚拟手柄**：`scePadVirtualDeviceAddDevice` + `InsertData`；新游戏进程出现时 `vpad_cycle_all()` 重建。
+2. **函数定位**：`nid_encode()` 算符号 NID → 遍历模块 `dynsec` 的重定位表，按 NID 匹配 GOT 槽。
+   挂 5 个：`scePadSetVibration`、`scePadReadState`、`scePadRead`、`scePadOpen`、`scePadGetHandle`。
+   注意：重定位表里的符号串就是 **NID**（如 `q1cHNfGycLI`），不是函数名；日志里的 tag 是按“哪个 NID 命中”查表得到的。
+3. **借页**：`cave_alloc()` 给每个**进程**借**一页**（不是每个钩子一页）。布局：
+   stub 区 `page+0..6*96`，信箱 `page+0x800+0x100*n`，每片分配前现场验零。
+   2.0.1 曾尝试每钩子一页，结果游戏数据段凑不出 4~5 个全零页，`scePadSetVibration` 没装上 —— **完全没震动**。
+4. **映射**：读接口的 stub 把游戏读到的整帧 `ScePadData`（120 字节）抄到信箱，`ps5_vpad.c` 保存自己插入过的帧，
+   `vpad_slot_for_frame()` 三级判定并写进日志：
+   - `3` 整帧一致（只有时间戳不同，系统会改写）；
+   - `2` 只比对 0..76 字节（按键/摇杆/扳机/体感/触摸）；
+   - `1` 只有朝向标记 `(0,0,0,1)`（虚拟手柄必写、真手柄不会出现），**只在只有一个虚拟手柄时使用**。
+   映射带 `pid`（libScePad handle 是进程内的），`vpad_generation()` 变化时全部作废。
+   全零帧（没人写过，`scePadRead` 回“无新数据”时）不参与判断；**已映射的 handle 不会被“无标记帧”改判**。
+5. **转发**：已知映射 → `host_set_rumble()`；没有映射时只在“仅一只虚拟手柄”时兜底；非零值每 250 ms 重发。
+   真手柄的 handle 会被记成“非我族类”并拒绝转发（日志 `is a real controller: its motors are left alone`）。
+6. **虚拟手柄**：`scePadVirtualDeviceAddDevice` + `InsertData`；`ps_tick()` 每 50 ms 保活重发（让映射能用到第 2/3 级）。
+   **只在手柄发出第一帧输入报告后才创建** —— 一个“存在但手柄还不能用”的虚拟手柄会弹选账号窗口，
+   **把整个控制台卡死**（实测 107 秒两只手柄都动不了）。`/data/anypad/vpad_when` 可覆盖，但 `connect` 是坑。
+7. **蓝牙层**：LE 与 Classic 两条路径。配对模式判定靠广播里的 **Flags 位**（`flags & 0x03` 即可发现位）；
+   可发现说明手柄在配对模式，此时**丢弃旧密钥重新配对**（Classic 路径一直这么做，LE 2.0.9 才补上）。
 
 ## 关键文件
 
 | 文件 | 作用 |
 |---|---|
-| `src/vib.c` | 进程扫描、NID 识别、GOT 钩子安装、vpad 重建 |
-| `src/vibhook.c` | stub 机器码生成、信箱轮询、转发/停止 |
-| `src/ps5_vpad.c` | 虚拟手柄创建/识别/输入注入、槽位查询 |
-| `src/host.c` | `host_set_rumble()`（保留灯色，只改马达） |
-| `src/ps5_main.c` | 主循环，调用 `vib_poll()` |
+| `src/vib.c` | 进程扫描、NID 识别、GOT 钩子安装、借页 |
+| `src/vibhook.c` | stub 机器码生成、信箱轮询、handle→槽位映射表、转发/停止 |
+| `src/ps5_vpad.c` | 虚拟手柄创建/识别/输入注入、插入帧历史与比对、保活 |
+| `src/host.c` | 蓝牙主机：配对、重连、L2CAP、SDP、HID、`host_set_rumble()` |
+| `src/le.c` | BLE：扫描、SMP 配对、GATT、通知、输出报告 |
+| `src/ps5_main.c` | 主循环、手柄连接事件 → 何时创建虚拟手柄 |
 
 ## 已知限制 / 待办
 
-1. **handle → 虚拟手柄映射未实现**：read 接口的时间戳和我们的时钟对不上（系统会改写）。下一步可试：hook `scePadOpen`/`scePadGetHandle` 拿 `账号→handle`，再从系统登录日志 `[LoginMgr] {"DeviceId":..., "UserId":...}` 拿 `虚拟手柄→账号`。
-2. 音频触觉游戏（Astro Bot）不支持：`scePadSetVibration` 只收到 0。
-3. PS4 兼容层游戏（星露谷）不走这个调用路径。
-4. P2 账号流程受 PS5 会话归属限制（游戏由哪个账号启动，谁就是 P1）。
-5. 风险：游戏若用经典马达驱动 DualSense，虚拟手柄会镜像震动。
+1. **LE Xbox 手柄首次配对后约两分钟不可用**（灯一直闪、零输入），之后自行恢复；重连是秒连。
+   **只影响 Xbox 这只**（NS Pro 这类 Classic 手柄是秒连的），别把它写成"所有手柄"。
+   已确认是**手柄自己退出配对模式的节奏**，主机侧无解（见排查记录）。产品上按“一次性代价”处理：
+   不卡控制台、文档里写明“等灯停”。
+1b. **Xbox 手柄"激活重连"后要按一下键才弹选账号窗口**。原因：虚拟手柄故意等到第一帧输入才创建
+   （否则可能卡死控制台），而 Xbox 手柄不碰它就不发。**候选修法（未验证）**：`vpad_when=auto`
+   恢复成"配对模式 → 等第一帧；普通重连 → 连上就建"（2.0.9 的行为，当时实测 B 场景弹窗即时
+   且没卡死），风险是普通重连时若手柄其实还没就绪，会退化成卡死。要改先量一次重连时
+   `first input report` 的耗时。
+2. **两只以上 AnyPad 虚拟手柄未验证**。第 1 级标记判定在 `vpad_live_count() > 1` 时被跳过；
+   2.0.5 的保活本意是让第 2/3 级成为常态，但没实测过。接第二只之前先看单手柄日志里映射等级是否已是 `the data` / `the whole frame`。
+3. **多人局的扫描策略没做**：现在是配对窗口内一轮接一轮 inquiry（会占掉约一半射频）。
+   建议方案（未实现、未验证）：分轮次 inquiry（跑一轮停 10~20 秒）、已连接时降低 LE 扫描占空（0x100/0x30）、
+   只在“手柄正在建立链路”时完全静默。
+4. **音频触觉游戏**（Astro Bot）不支持：`scePadSetVibration` 只收到 0。
+5. **PS4 兼容层游戏**（星露谷）不走这个调用路径。
+6. P2 账号流程受 PS5 会话归属限制（游戏由哪个账号启动，谁就是 P1）。
+
+## 排查记录（已排除的假设，别再走一遍）
+
+现象：LE Xbox 手柄全新配对后，链路已加密、GATT 已完成、`ready as Xbox`，但**一条通知都没有**，
+约 110~120 秒后才开始发输入（连续实测 96 / 115 / 116 / 115 / 114.6 / 114.85 / 118.5 秒）。
+
+| 假设 | 怎么验的 | 结果 |
+|---|---|---|
+| 我们丢包 | 在 ATT 层统计**所有**通知（不管认不认得） | 0 条 —— 手柄真没发 |
+| 射频被 Classic inquiry 抢 | 2.0.15 连上就取消 inquiry | 114.6 秒，**无变化**；已回退 |
+| 连接参数不对 | 按 xpadneo 建议改成 8.75–11.25 ms | 无变化 |
+| 没写 HID Control Point | 2.0.14 补写 `0x2A4C = 0x01` | 无变化 |
+| 没发输出报告 / 发得不够 | 发 0x03 中性包，每 2 秒重发 15 次，全部 confirmed 写 | 无变化，无 ATT 错误 |
+| 配对后的“坏状态” | 2.0.16 配对后主动断开改走重连（机制确认生效） | 114.85 秒，**无变化** |
+| Secure Connections 有怪癖 | 2.0.17 改走 legacy Just Works | 118.5 秒，**无变化** |
+
+外部资料：xpadneo 的 `TROUBLESHOOTING.md` 有一节 “Controller Keeps Blinking After Pairing”，
+描述完全一致（“LED keeps blinking fast and it sends no input … after about 150 seconds the controller
+drops the connection”），归因于**手柄固件**，建议 `Privacy = device` / `JustWorksRepairing = always`
+/ 连接参数 —— 后两项都试过，无效。
+**下一步只有空口抓包**：在 Windows 上配对一次、抓 HCI/BLE，对比它在配对完成后到底写了什么。
 
 ## 调试注意事项
 
-- 工作区在 WSL UNC 路径上，Windows 侧 `write`/`edit` 工具经常报 `GetFileSecurityW EIO`。改文件用 `wsl.exe` 跑 Python 脚本，或在 WSL 里直接改。
+- 工作区在 WSL UNC 路径上，Windows 侧 `write`/`edit` 工具会报 `GetFileSecurityW EIO`。
+  改文件用 `wsl.exe` 跑 Python（`@'...'@ | wsl -d Ubuntu -- python3 -`）。
 - 日志：`/data/anypad/anypad.log`，每次启动覆盖。
 - **换版本必须完全关闭并重启游戏进程**，否则 GOT 里还留着旧 stub。
-- 配置：`/data/anypad/vibration`（`off` / `dryrun`）、`/data/anypad/vib_debug`（详细日志）。
-- 测试流程：停旧实例 → 加载新 ELF → 进游戏 → 复现 → 取日志。
+- 配置：`/data/anypad/vibration`（`off` / `dryrun`）、`vib_debug`（详细日志）、
+  `vpad_when`（`input` 默认 / `connect`）、`bind_user`（强制绑账号）、`le_legacy`（强制 Just Works）。
+- 看日志的顺序：
+  ```
+  grep -E 'hooked scePadSetVibration|cave page|stub at'        # 钩子都在吗
+  grep -E 'is virtual pad slot|is a real controller'           # 谁是谁
+  grep -E 'no virtual pad matches|first difference'            # 异常（带字节偏移）
+  grep -E 'slot 0: rumble|sample handle'                       # 实际发出去的震动
+  ```
 
 ## 下一步建议
 
-- 映射：见上面第 1 条。
-- 或：音频触觉（hook `sceAudioOutOutput`，算 RMS 驱动马达），工程量大。
+1. 两只 AnyPad 的映射实测（第 2 条限制）。
+2. 多人局扫描策略（第 3 条限制），做完要能用 4 只手柄同时玩。
+3. 空口抓包解掉首次配对两分钟。
+4. 音频触觉（hook `sceAudioOutOutput`，算 RMS 驱动马达），工程量大。

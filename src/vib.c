@@ -62,7 +62,6 @@ int kernel_dynlib_path(pid_t pid, uint32_t handle, char *path, unsigned long siz
 #define VIB_DATA_WINDOW   0x400000      /* zero-page search around the base */
 #define VIB_DATA_PAGES    1024
 #define VIB_SCAN_WINDOW   0x04000000    /* GOT scan: 64 MB of data */
-#define VIB_MAX_RELA      4096
 #define VIB_MAX_TEXT      4096          /* pages to walk looking for the end of text */
 
 #define PT_DYNAMIC  2
@@ -178,11 +177,28 @@ typedef struct {
 static int  g_mode = VIB_ON;
 static long g_cave_page;
 static pid_t g_cave_pid;
-static long g_open_addr, g_get_addr, g_read_addr;
 static pid_t g_target_pid;
 static long g_used[16];
 static int  g_used_n;
+
+/* One borrowed page per process (see find_cave_page). */
+#define CAVE_STUB_BYTES  96         /* room for the longest stub (67), 8-aligned */
+#define CAVE_STUBS       6          /* the five pad calls a game may import, +1 */
+#define CAVE_MB_BASE     0x800
+#define CAVE_MB_BYTES    0x100
+#define CAVE_MBS         6
+
+typedef struct {
+    pid_t pid;
+    long  page;
+    int   stubs;
+    int   mbs;
+} cave_t;
+
+static cave_t g_cave[4];
+static int    g_cave_n;
 static char g_nid_setvib[12], g_nid_read[12], g_nid_read2[12];
+static char g_nid_open[12], g_nid_geth[12];
 static int g_reloc_logs;
 static int g_verbose;
 static void log_user_handles(void);
@@ -231,13 +247,6 @@ static vrec *rec_get(pid_t pid, intptr_t proc, intptr_t modhead)
     g_rec[g_rec_n].modhead = modhead;
     g_rec[g_rec_n].hits = -1;
     return &g_rec[g_rec_n++];
-}
-
-static int readable(pid_t pid, long addr)
-{
-    unsigned char b;
-
-    return kernel_proc_copyout(pid, addr, &b, 1) == 0;
 }
 
 /* ---- where a detour could live -------------------------------------------- */
@@ -336,96 +345,6 @@ static void got_hit(pid_t pid, long slot, long orig)
                  (unsigned long)orig, prot, (prot & PROT_WRITE) ? "" : ", read-only");
 }
 
-/* Read the eboot's dynamic relocation table and look for slots that already
- * hold scePadSetVibration. Precise, when the header is still readable. */
-static int got_from_dynamic(pid_t pid, long base, long orig)
-{
-    elf64_ehdr eh;
-    elf64_phdr ph[64];
-    elf64_dyn dyn[64];
-    uint64_t jmprel = 0, pltrelsz = 0, rela = 0, relasz = 0;
-    int i, n, dyn_i, found = 0, delta = 0;
-    long dyn_addr = 0;
-    unsigned long dyn_size = 0;
-
-    if (kernel_proc_copyout(pid, base, &eh, sizeof eh) != 0) return -1;
-    if (memcmp(eh.e_ident, "\177ELF", 4) != 0) {
-        log_line("vib:   eboot %#lx: no ELF magic (%02x %02x %02x %02x)",
-                 (unsigned long)base, eh.e_ident[0], eh.e_ident[1],
-                 eh.e_ident[2], eh.e_ident[3]);
-        return -1;
-    }
-    if (eh.e_phentsize != sizeof(elf64_phdr) || eh.e_phnum == 0) {
-        log_line("vib:   eboot: unexpected headers (phentsize %u, phnum %u)",
-                 (unsigned)eh.e_phentsize, (unsigned)eh.e_phnum);
-        return -1;
-    }
-    n = eh.e_phnum > 64 ? 64 : eh.e_phnum;
-    if (kernel_proc_copyout(pid, base + (long)eh.e_phoff, ph, (size_t)n * sizeof ph[0]) != 0) {
-        log_line("vib:   eboot: program headers not readable");
-        return -1;
-    }
-    for (i = 0; i < n; i++) {
-        if (ph[i].p_type == PT_DYNAMIC) {
-            dyn_addr = base + (long)ph[i].p_vaddr;
-            dyn_size = (unsigned long)ph[i].p_memsz;
-            break;
-        }
-    }
-    if (!dyn_addr) {
-        log_line("vib:   eboot: no PT_DYNAMIC (static?)");
-        return -1;
-    }
-    n = (int)(dyn_size / sizeof dyn[0]);
-    if (n > 64) n = 64;
-    if (kernel_proc_copyout(pid, dyn_addr, dyn, (size_t)n * sizeof dyn[0]) != 0) {
-        log_line("vib:   eboot: dynamic table not readable");
-        return -1;
-    }
-    for (dyn_i = 0; dyn_i < n && dyn[dyn_i].d_tag != DT_NULL; dyn_i++) {
-        switch (dyn[dyn_i].d_tag) {
-        case DT_JMPREL:   jmprel = dyn[dyn_i].d_val; break;
-        case DT_PLTRELSZ: pltrelsz = dyn[dyn_i].d_val; break;
-        case DT_RELA:     rela = dyn[dyn_i].d_val; break;
-        case DT_RELASZ:   relasz = dyn[dyn_i].d_val; break;
-        default: break;
-        }
-    }
-    log_line("vib:   eboot: dynamic at %#lx, jmprel %#llx/%llu, rela %#llx/%llu",
-             (unsigned long)dyn_addr, (unsigned long long)jmprel,
-             (unsigned long long)pltrelsz, (unsigned long long)rela,
-             (unsigned long long)relasz);
-
-    for (delta = 0; delta < 2; delta++) {
-        long rbase = (long)(jmprel ? jmprel : rela);
-        unsigned long rsize = jmprel ? pltrelsz : relasz;
-        int k;
-
-        if (!rbase || !rsize) continue;
-        if (delta == 0) rbase += base;
-        if (!readable(pid, rbase)) continue;
-        k = (int)(rsize / sizeof(elf64_rela));
-        if (k > VIB_MAX_RELA) k = VIB_MAX_RELA;
-        for (i = 0; i < k; i++) {
-            elf64_rela r;
-            uint64_t val = 0;
-            int type;
-
-            if (kernel_proc_copyout(pid, rbase + (long)i * (long)sizeof r, &r, sizeof r) != 0)
-                break;
-            type = (int)(r.r_info & 0xffffffffu);
-            if (type != R_X86_64_JUMP_SLOT && type != R_X86_64_GLOB_DAT) continue;
-            if (kernel_proc_copyout(pid, base + (long)r.r_offset, &val, sizeof val) != 0)
-                continue;
-            if (val != (uint64_t)orig) continue;
-            got_hit(pid, base + (long)r.r_offset, orig);
-            found++;
-        }
-        if (found) break;
-    }
-    return found;
-}
-
 /* Bounded fallback: walk the module's data pages and look for the pointer.
  * The slot only holds the real address after the game's first call. */
 static int got_from_scan(pid_t pid, long base, long orig)
@@ -499,9 +418,33 @@ static void calibrate_module(pid_t pid, uint32_t h)
 }
 
 
-/* A zero writable page close to the GOT slot, in the game's own module: the
- * page to borrow for the stub and the mailbox. */
-static long find_zero_page_near(pid_t pid, long at)
+/* ---- the borrowed page ------------------------------------------------------
+ *
+ * Every stub of a process shares one page: the low part holds the stubs, the
+ * mailbox of each hook sits at CAVE_MB_BASE + 0x100 * n. One page per process,
+ * not one per hook, because a game's data segment does not offer many all-zero
+ * pages: 2.0.1 asked for one each and ran out before scePadSetVibration could
+ * be hooked at all, which left the pad with no rumble whatsoever. */
+
+static int region_is_zero(pid_t pid, long at, int len)
+{
+    int done = 0;
+
+    while (done < len) {
+        int n = (len - done) > VIB_PAGE ? VIB_PAGE : len - done;
+        int i;
+
+        if (kernel_proc_copyout(pid, at + done, g_page, (size_t)n) != 0) return 0;
+        for (i = 0; i < n; i++) if (g_page[i]) return 0;
+        done += n;
+    }
+    return 1;
+}
+
+/* A writable page close to the GOT slot with room for one stub and one
+ * mailbox. Later hooks check their own slice as they take it, so a page that
+ * only has room for two is still worth having. */
+static long find_cave_page(pid_t pid, long at)
 {
     long base = at & ~(long)(VIB_PAGE - 1);
     long d;
@@ -521,9 +464,8 @@ static long find_zero_page_near(pid_t pid, long at)
             if (i < g_used_n) continue;
             prot = kernel_get_vmem_protection(pid, p, 1);
             if (prot < 0 || !(prot & PROT_WRITE) || (prot & PROT_EXEC)) continue;
-            if (kernel_proc_copyout(pid, p, g_page, 64) != 0) continue;
-            for (i = 0; i < 64; i++) if (g_page[i]) break;
-            if (i != 64) continue;
+            if (!region_is_zero(pid, p, CAVE_STUB_BYTES)) continue;
+            if (!region_is_zero(pid, p + CAVE_MB_BASE, CAVE_MB_BYTES)) continue;
             log_line("vib:   cave page %#lx (next to the GOT)", p);
             if (g_used_n < 16) g_used[g_used_n++] = p;
             return p;
@@ -532,54 +474,33 @@ static long find_zero_page_near(pid_t pid, long at)
     return 0;
 }
 
-/* Look for the function pointer in one module's data pages. */
-static int scan_module_range(pid_t pid, long base, long size, long orig)
+/* Where this process's next stub and mailbox go. 0 when the page is full. */
+static int cave_alloc(pid_t pid, long at, long *stub, long *mailbox)
 {
-    long p, end = base + size;
-    int found = 0;
+    int i, n = -1;
+    long cand_stub, cand_mb;
 
-    if (base <= 0 || size <= 0 || size > 0x20000000) return 0;
-    if (!is_game_process(pid)) return 0;   /* not the game: leave it alone */
-    for (p = base; p < end; p += VIB_CHUNK) {
-        size_t n = (size_t)(end - p < VIB_CHUNK ? end - p : VIB_CHUNK);
-        size_t off;
-        int prot = kernel_get_vmem_protection(pid, p, 1);
+    for (i = 0; i < g_cave_n; i++) if (g_cave[i].pid == pid) { n = i; break; }
+    if (n < 0) {
+        long page = find_cave_page(pid, at);
 
-        if (prot < 0) continue;
-        if (prot & PROT_EXEC) continue;
-        if (kernel_proc_copyout(pid, p, g_chunk, n) != 0) continue;
-        for (off = 0; off + 8 <= n; off += 8) {
-            unsigned long v;
-
-            memcpy(&v, g_chunk + off, 8);
-            if (v == (unsigned long)orig) {
-                got_hit(pid, p + (long)off, orig);
-                if (g_mode == VIB_ON) {
-                    long cave = find_zero_page_near(pid, p + (long)off);
-                    if (cave) vibhook_install(pid, p + (long)off, orig, cave);
-                }
-                found++;
-                continue;
-            }
-            if (pid == g_target_pid && g_mode == VIB_ON &&
-                (v == (unsigned long)g_open_addr || v == (unsigned long)g_get_addr)) {
-                const char *tag = (v == (unsigned long)g_open_addr)
-                                      ? "scePadOpen" : "scePadGetHandle";
-                long cave = find_zero_page_near(pid, p + (long)off);
-                if (cave) vibhook_install_log(pid, p + (long)off, (long)v, cave, tag);
-                found++;
-                continue;
-            }
-            if (pid == g_target_pid && g_mode == VIB_ON &&
-                v == (unsigned long)g_read_addr) {
-                long cave = find_zero_page_near(pid, p + (long)off);
-                if (cave) vibhook_install_read(pid, p + (long)off, (long)v, cave);
-                found++;
-            }
-        }
-        if (found >= 6) break;
+        if (!page || g_cave_n >= (int)(sizeof g_cave / sizeof g_cave[0])) return 0;
+        n = g_cave_n++;
+        g_cave[n].pid = pid;
+        g_cave[n].page = page;
+        g_cave[n].stubs = 0;
+        g_cave[n].mbs = 0;
     }
-    return found;
+    if (g_cave[n].stubs >= CAVE_STUBS || g_cave[n].mbs >= CAVE_MBS) return 0;
+    cand_stub = g_cave[n].page + g_cave[n].stubs * CAVE_STUB_BYTES;
+    cand_mb = g_cave[n].page + CAVE_MB_BASE + g_cave[n].mbs * CAVE_MB_BYTES;
+    if (!region_is_zero(pid, cand_stub, CAVE_STUB_BYTES)) return 0;
+    if (!region_is_zero(pid, cand_mb, CAVE_MB_BYTES)) return 0;
+    *stub = cand_stub;
+    *mailbox = cand_mb;
+    g_cave[n].stubs++;
+    g_cave[n].mbs++;
+    return 1;
 }
 
 /* Offsets inside the kernel's module object and its dynamic section. The
@@ -599,6 +520,7 @@ static int scan_module_range(pid_t pid, long base, long size, long orig)
 static int dynsec_ok(pid_t pid, unsigned long d)
 {
     unsigned char ds[0x80];
+    (void)pid;                          /* kept for the call sites */
     unsigned long symtab, symtabsz, strtab, strtabsz, pltrela, pltrelsz;
     unsigned char first;
 
@@ -687,7 +609,8 @@ static int scan_relocs_nid(pid_t pid, long mapbase, long dynsec)
         unsigned symidx, st_name;
         unsigned type;
         char name[16];
-        long slot, cave;
+        long slot;
+        int kind;
 
         if (kernel_copyout(pltrela + i * 24, rel, sizeof rel) != 0) break;
         memcpy(&off, rel, 8);
@@ -703,28 +626,44 @@ static int scan_relocs_nid(pid_t pid, long mapbase, long dynsec)
         if (kernel_copyout(strtab + st_name, name, 11) != 0) continue;
         name[11] = 0;
 
-        if (memcmp(name, g_nid_setvib, 11) && memcmp(name, g_nid_read, 11) &&
-            memcmp(name, g_nid_read2, 11))
+        /* 0: the rumble call; 1: a read, which is what tells the handles
+         * apart; 2 and 3: the two ways a pad gets its handle, logged only. */
+        if (!memcmp(name, g_nid_setvib, 11)) {
+            kind = 0;
+        } else if (!memcmp(name, g_nid_read, 11) || !memcmp(name, g_nid_read2, 11)) {
+            kind = 1;
+        } else if (g_nid_open[0] && !memcmp(name, g_nid_open, 11)) {
+            kind = 2;
+        } else if (g_nid_geth[0] && !memcmp(name, g_nid_geth, 11)) {
+            kind = 3;
+        } else {
             continue;
+        }
         slot = mapbase + (long)off;
         if (kernel_proc_copyout(pid, slot, &cur, sizeof cur) != 0 || !cur) continue;
         if (g_mode != VIB_ON) continue;
         {
-            int attempt, ok = 0;
+            /* The relocation's symbol string is the NID, not a name, so the
+             * name is chosen from which NID matched. */
+            const char *fname = kind == 0 ? "scePadSetVibration"
+                              : kind == 1 ? (!memcmp(name, g_nid_read, 11)
+                                                 ? "scePadReadState" : "scePadRead")
+                              : kind == 2 ? "scePadOpen" : "scePadGetHandle";
+            long stub = 0, mailbox = 0;
+            int ok = 0;
 
-            for (attempt = 0; attempt < 4 && !ok; attempt++) {
-                cave = find_zero_page_near(pid, slot);
-                if (!cave) {
-                    log_line("vib:   no cave page for slot %#lx", slot);
-                    break;
-                }
-                if (!memcmp(name, g_nid_setvib, 11))
-                    ok = vibhook_install(pid, slot, (long)cur, cave);
-                else
-                    ok = vibhook_install_read(pid, slot, (long)cur, cave);
+            if (!cave_alloc(pid, slot, &stub, &mailbox)) {
+                log_line("vib:   no room in the cave page for %s (slot %#lx)",
+                         fname, slot);
+            } else if (kind == 0) {
+                ok = vibhook_install(pid, slot, (long)cur, stub, mailbox);
+            } else if (kind == 1) {
+                ok = vibhook_install_read(pid, slot, (long)cur, stub, mailbox, fname);
+            } else {
+                ok = vibhook_install_log(pid, slot, (long)cur, stub, mailbox, fname);
             }
             if (ok) {
-                log_line("vib:   %s slot at %#lx", name, slot);
+                log_line("vib:   %s slot at %#lx", fname, slot);
                 log_user_handles();
                 hits++;
             }
@@ -884,17 +823,6 @@ static int probe_full(pid_t pid)
 
     if (g_off_mapbase < 0) calibrate_module(pid, h);
     g_target_pid = pid;
-    g_open_addr = 0;
-    g_get_addr = 0;
-    g_read_addr = 0;
-    if (g_mode == VIB_ON) {
-        g_open_addr = (long)kernel_dynlib_dlsym(pid, h, "scePadOpen");
-        g_get_addr = (long)kernel_dynlib_dlsym(pid, h, "scePadGetHandle");
-        g_read_addr = (long)kernel_dynlib_dlsym(pid, h, "scePadReadState");
-        if (g_open_addr <= 0x10000) g_open_addr = 0;
-        if (g_get_addr <= 0x10000) g_get_addr = 0;
-        if (g_read_addr <= 0x10000) g_read_addr = 0;
-    }
     e = kernel_proc_copyout(pid, addr, code, sizeof code);
     prot = kernel_get_vmem_protection(pid, addr, 16);
     log_line("vib:   entry %#lx prot %#x read %s", (unsigned long)addr, prot,
@@ -1086,8 +1014,11 @@ void vib_init(void)
     nid_encode("scePadSetVibration", g_nid_setvib);
     nid_encode("scePadReadState", g_nid_read);
     nid_encode("scePadRead", g_nid_read2);
+    nid_encode("scePadOpen", g_nid_open);
+    nid_encode("scePadGetHandle", g_nid_geth);
     if (g_verbose)
-        log_line("vib: nid %s / %s / %s", g_nid_setvib, g_nid_read, g_nid_read2);
+        log_line("vib: nid %s / %s / %s / %s / %s", g_nid_setvib, g_nid_read,
+                 g_nid_read2, g_nid_open, g_nid_geth);
     log_line("vib: mode %s%s", g_mode == VIB_OFF ? "off" : (g_mode == VIB_DRY ? "dry-run" : "hook"),
              g_verbose ? ", verbose" : "");
 }

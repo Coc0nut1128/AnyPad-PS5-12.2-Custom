@@ -160,26 +160,84 @@ static void on_signal(int sig)
 
 /* ---- virtual pads follow the controllers ---------------------------------- */
 
-static void on_connect(void *ud, int slot, const pad_info *info)
+static int g_vpad_created[HOST_MAX_PADS] = {0};
+static long g_connect_at[HOST_MAX_PADS];
+static int g_first_input_logged[HOST_MAX_PADS];
+
+
+/* When the virtual pad is created decides when the console asks "which user is
+ * this controller for?".
+ *
+ *   connect - as soon as the link is up. Right for a controller that is simply
+ *             switched back on: it is usable at once.
+ *   input   - on its first input report. Right for a controller in pairing
+ *             mode: it stays unusable, still flashing, until the pad itself
+ *             finishes, and that is also when it starts sending.
+ *   auto    - `input` always. A virtual pad that exists while its controller is
+ *             still unusable freezes the console: an unassigned virtual device
+ *             opens the account dialog, and nothing can be operated until it is
+ *             assigned, which the controller is in no state to do. Waiting for
+ *             the pad's own first report is what keeps that from happening.
+ *
+ * /data/anypad/vpad_when holds connect, input or auto (the default). */
+static int vpad_when(int pairing_adv, char *why, size_t size)
 {
-    (void)ud;
-    (void)slot;  // 加上这一行
-    log_line("pad %s connected physically, waiting for first input report to create vpad", info->profile);
+    static const char path[] = "/data/anypad/vpad_when";
+    char line[16] = "";
+    FILE *f = fopen(path, "r");
+
+    if (f) {
+        if (fgets(line, sizeof line, f)) {
+            line[strcspn(line, "\r\n")] = '\0';
+        }
+        fclose(f);
+    }
+    if (strcmp(line, "connect") == 0) {
+        snprintf(why, size, "vpad_when=connect");
+        return 1;
+    }
+    if (strcmp(line, "input") == 0) {
+        snprintf(why, size, "vpad_when=input");
+        return 0;
+    }
+    snprintf(why, size, "vpad_when=auto (%s)",
+             pairing_adv ? "the pad was advertising for pairing" : "a reconnection");
+    return 0;
 }
 
-static int g_vpad_created[HOST_MAX_PADS] = {0};
+static void create_vpad(int slot)
+{
+    if (slot < 0 || slot >= HOST_MAX_PADS || g_vpad_created[slot]) return;
+    g_vpad_created[slot] = 1;
+    if (vpad_add(slot))
+        notify("AnyPad PS5: %s ready to play / 准备就绪", "Controller");
+}
+
+static void on_connect(void *ud, int slot, const pad_info *info)
+{
+    char why[64];
+    int now;
+
+    (void)ud;
+    if (slot < 0 || slot >= HOST_MAX_PADS) return;
+    g_connect_at[slot] = now_ms();
+    g_first_input_logged[slot] = 0;
+    now = vpad_when(info->pairing_adv, why, sizeof why);
+    log_line("slot %d: %s connected (%s)%s", slot, info->profile, why,
+             now ? ", creating its virtual pad now"
+                 : ", waiting for its first input report");
+    if (now) create_vpad(slot);
+}
 
 static void on_state(void *ud, int slot, const pad_state *st)
 {
     (void)ud;
-    // 收到第一帧物理数据，说明手柄彻底就绪，此时再创建虚拟手柄，系统才会弹窗
-    if (!g_vpad_created[slot]) {
-        g_vpad_created[slot] = 1;
-        log_line("slot %d: first physical input received, creating virtual pad now", slot);
-        if (vpad_add(slot)) {
-            notify("AnyPad PS5: %s ready to play / 准备就绪", "Controller");
-        }
+    if (slot >= 0 && slot < HOST_MAX_PADS && !g_first_input_logged[slot]) {
+        g_first_input_logged[slot] = 1;
+        log_line("slot %d: first input report %ld ms after the link came up",
+                 slot, now_ms() - g_connect_at[slot]);
     }
+    create_vpad(slot);
     vpad_update(slot, st);
 }
 

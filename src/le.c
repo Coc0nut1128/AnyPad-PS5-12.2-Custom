@@ -21,6 +21,7 @@
 #include "util.h"
 
 #include <fcntl.h>
+#include <stdio.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -248,12 +249,14 @@ static void start_encryption(host_t *h, link_t *l, const uint8_t ltk_lsb[16],
 
 /* ---- connecting -------------------------------------------------------------- */
 
-static void le_connect(host_t *h, uint8_t type, const uint8_t *addr, db_rec *bond)
+static void le_connect(host_t *h, uint8_t type, const uint8_t *addr, db_rec *bond,
+                       int pairing_adv)
 {
     uint8_t p[25], off[2] = { 0, 0 };
     link_t *l = link_new(h, addr);
 
     if (!l) return;
+    l->pairing_adv = pairing_adv;
     l->le = 1;
     l->le_s.addr_type = type;
     if (bond) {
@@ -284,8 +287,12 @@ static void le_connect(host_t *h, uint8_t type, const uint8_t *addr, db_rec *bon
     p[5] = type;
     memcpy(p + 6, addr, 6);
     p[12] = 0;                          /* our public address */
-    put16(p + 13, 6);                   /* interval 7.5 ms */
-    put16(p + 15, 12);                  /* interval max 15 ms */
+    /* 8.75..11.25 ms, the range xpadneo recommends for Xbox controllers over
+     * LE: their own 100 Hz protocol works in it, and staying outside is one of
+     * the documented causes of a pad that connects, keeps blinking and sends
+     * nothing for a minute and a half. */
+    put16(p + 13, 7);                   /* interval 8.75 ms */
+    put16(p + 15, 9);                   /* interval max 11.25 ms */
     put16(p + 17, 0);                   /* no latency */
     put16(p + 19, 200);                 /* supervision timeout 2 s */
     put16(p + 21, 0);
@@ -332,12 +339,35 @@ static int looks_like_gamepad(const uint8_t *d, int n)
     return appearance || (hid && named);
 }
 
+/* A controller in pairing mode advertises as discoverable (the LE "limited" or
+ * "general discoverable" flag); one that is only reconnecting does not. An Xbox
+ * pad shows exactly that: `02 01 06` while the guide button is flashing, and
+ * `02 01 04` once it is back. */
+static int adv_is_discoverable(const uint8_t *d, int n)
+{
+    int i = 0;
+
+    while (i + 1 < n) {
+        int len = d[i], type = d[i + 1];
+        const uint8_t *v = d + i + 2;
+
+        if (len == 0) break;
+        if (i + 1 + len > n) break;
+        if (type == 0x01 && len >= 2) return (v[0] & 0x03) != 0;
+        i += 1 + len;
+    }
+    return 0;
+}
+
+static long g_adv_log_at;
+static unsigned char g_adv_log_addr[6];
+
 static void on_advert(host_t *h, const uint8_t *r, int n)
 {
     uint8_t evtype, type, dlen;
     const uint8_t *addr, *data;
     db_rec *bond;
-    int i;
+    int i, gamepad, pairing;
 
     if (n < 10) return;
     evtype = r[0];
@@ -351,14 +381,47 @@ static void on_advert(host_t *h, const uint8_t *r, int n)
         if (h->links[i].used && h->links[i].le && !h->links[i].connected) return;
 
     bond = known_pad(h, type, addr);
+    gamepad = looks_like_gamepad(data, dlen);
+    pairing = adv_is_discoverable(data, dlen);
+
+
+    /* log every pad that matters, and still keep the noise down: a new address
+     * or three seconds since the last line. */
+    if (bond || gamepad) {
+        if (memcmp(addr, g_adv_log_addr, 6) != 0 || now_ms() - g_adv_log_at > 3000) {
+            char hex[3 * 31 + 1];
+            int k, n = dlen < 31 ? dlen : 31;
+
+            for (k = 0; k < n; k++) sprintf(hex + k * 3, "%02x ", data[k]);
+            hex[n * 3] = '\0';
+            g_adv_log_at = now_ms();
+            memcpy(g_adv_log_addr, addr, 6);
+            log_line("le adv %s bond=%d gamepad=%d pairing=%d data %s", addr_str(addr),
+                     bond != NULL, gamepad, pairing, hex);
+        }
+    }
+
+    /* A pad in pairing mode advertises as discoverable and wants a real pairing.
+     * Connecting it with the key on file instead leaves it flashing, unusable,
+     * until it gives up and reconnects by itself - the reason a rebooted console
+     * took a minute or two to get the pad back. The Classic path has always done
+     * this (see pair_with() in host.c); this is the same, for LE. */
+    if (bond && pairing && gamepad && now_ms() < h->pair_until) {
+        log_line("le pad %s: in pairing mode again, forgetting its old key",
+                 addr_str(addr));
+        db_forget(h, bond->addr);
+        bond = NULL;
+    }
+
     if (bond) {
         for (i = 0; i < HOST_MAX_PADS; i++)
             if (h->links[i].used && h->links[i].le &&
                 memcmp(link_id_addr(&h->links[i]), bond->addr, 6) == 0) return;
-        le_connect(h, type, addr, bond);
-    } else if (now_ms() < h->pair_until && looks_like_gamepad(data, dlen)) {
-        log_line("found LE gamepad %s", addr_str(addr));
-        le_connect(h, type, addr, NULL);
+        le_connect(h, type, addr, bond, pairing);
+    } else if (gamepad && (pairing || now_ms() < h->pair_until)) {
+        log_line("found LE gamepad %s%s", addr_str(addr),
+                 pairing ? " (advertising for pairing)" : "");
+        le_connect(h, type, addr, NULL, pairing);
     }
 }
 
@@ -532,7 +595,13 @@ static void smp_start(host_t *h, link_t *l)
     e->preq[0] = SMP_PAIRING_REQ;
     e->preq[1] = 0x03;                  /* NoInputNoOutput */
     e->preq[2] = 0x00;                  /* no OOB data */
-    e->preq[3] = (uint8_t)(0x01 | (h->le_pk_ok ? 0x08 : 0));   /* bonding, SC */
+    /* Bonding, and Secure Connections when the controller offers it. Forcing
+     * Just Works was tried against a pad that kept blinking after pairing and
+     * made no difference (measured), so the stronger setting is the default;
+     * /data/anypad/le_legacy drops it for a controller that misbehaves with SC. */
+    e->preq[3] = (uint8_t)(0x01 |
+                           ((h->le_pk_ok && access("/data/anypad/le_legacy", F_OK) != 0)
+                                ? 0 : 0x08));
     e->preq[4] = 16;                    /* key size */
     e->preq[5] = 0x00;                  /* we hand out no keys */
     e->preq[6] = 0x03;                  /* the pad's LTK and identity */
@@ -1063,6 +1132,10 @@ static void on_att(host_t *h, link_t *l, const uint8_t *d, int n)
         }
         if (n < 3) return;
         hd = (uint16_t)le16(d + 1);
+        e->notes++;
+        if (e->notes <= 8)
+            log_line("le pad %s: notification %d at handle 0x%04x, %d byte(s)",
+                     addr_str(l->addr), e->notes, hd, n - 3);
         for (i = 0; i < e->nch; i++) {
             const gatt_char *c = &e->ch[i];
             uint8_t rep[256];
@@ -1081,6 +1154,9 @@ static void on_att(host_t *h, link_t *l, const uint8_t *d, int n)
     }
     if (op == 0x52 || op == 0xD2) return;       /* commands need no answer */
     if (op & 1 || op == 0x1E) {                 /* a response or confirmation */
+        if (op == 0x01 && n >= 5 && e->wrote < 12)
+            log_line("le pad %s: ATT error %#04x for a request to handle 0x%04x",
+                     addr_str(l->addr), d[3], (unsigned)le16(d + 1));
         if (e->req_len) on_att_response(h, l, d, n);
         return;
     }
@@ -1120,6 +1196,19 @@ void le_on_frame(host_t *h, link_t *l, unsigned cid, const unsigned char *d, int
     else if (cid == CID_LE_SIG) on_le_signaling(h, l, d, len);
 }
 
+/* A one to four byte write to a characteristic's value handle. */
+static void le_write(host_t *h, link_t *l, uint16_t handle, const uint8_t *v, int n,
+                     int confirmed)
+{
+    uint8_t q[8];
+
+    if (n < 1 || n > 4) return;
+    q[0] = confirmed ? 0x12 : 0x52;
+    put16(q + 1, handle);
+    memcpy(q + 3, v, (size_t)n);
+    l2_send(h, l, CID_ATT, q, n + 3);
+}
+
 int le_send_report(host_t *h, link_t *l, const unsigned char *rep, int len)
 {
     le_link *e = &l->le_s;
@@ -1130,11 +1219,22 @@ int le_send_report(host_t *h, link_t *l, const unsigned char *rep, int len)
     for (i = 0; i < e->nch; i++) {
         const gatt_char *c = &e->ch[i];
         if (c->uuid != UUID_REPORT || c->rtype != 2 || c->rid != rep[0]) continue;
-        q[0] = 0x52;                            /* write command */
+        /* Until the pad has answered us at all, writes are confirmed ones: a
+         * write command that a pad ignores leaves no trace, and an "insufficient
+         * authentication" or similar error is exactly what is needed to know
+         * why it ignores them. Once it does answer, commands are used again. */
+        q[0] = e->notes ? 0x52 : 0x12;
         put16(q + 1, c->value);
         memcpy(q + 3, rep + 1, (size_t)(len - 1));
+        if (e->wrote++ < 6)
+            log_line("le pad %s: output report %d (%d byte(s)) to handle 0x%04x, %s",
+                     addr_str(l->addr), rep[0], len - 1, c->value,
+                     q[0] == 0x12 ? "confirmed" : "command");
         return l2_send(h, l, CID_ATT, q, len + 2);
     }
+    if (e->wrote++ < 6)
+        log_line("le pad %s: no output characteristic for report %d, nothing written",
+                 addr_str(l->addr), rep[0]);
     return 0;
 }
 
@@ -1192,6 +1292,35 @@ void le_step(host_t *h, link_t *l, long now)
         att_send(h, l, e->req, e->req_len);
     }
 
-    if (e->gatt == G_DONE && !l->ready && (e->smp == SMP_DONE || e->bonded)) link_ready(h, l);
+    if (e->gatt == G_DONE && !l->ready && (e->smp == SMP_DONE || e->bonded)) {
+        int k;
+
+        for (k = 0; k < e->nch; k++) {
+            const gatt_char *c = &e->ch[k];
+
+            if (c->uuid != UUID_REPORT) {
+                log_line("le pad %s: characteristic %#06x handle 0x%04x props %#04x",
+                         addr_str(l->addr), c->uuid, c->value, c->props);
+                continue;
+            }
+            log_line("le pad %s: report characteristic handle 0x%04x type %d id %d props %#04x",
+                     addr_str(l->addr), c->value, c->rtype, c->rid, c->props);
+        }
+        /* HID Control Point (0x2A4C): 0x01 leaves suspend. A host that never
+         * writes it leaves a pad free to believe the session is suspended, and
+         * some pads then sit silent with their light blinking. */
+        for (k = 0; k < e->nch; k++) {
+            if (e->ch[k].uuid != 0x2A4C) continue;
+            {
+                uint8_t one = 0x01;
+
+                le_write(h, l, e->ch[k].value, &one, 1, 1);
+                log_line("le pad %s: HID control point, leaving suspend",
+                         addr_str(l->addr));
+            }
+            break;
+        }
+        link_ready(h, l);
+    }
     if (l->ready) init_tick(h, l, now);
 }

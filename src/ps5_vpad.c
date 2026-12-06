@@ -63,6 +63,7 @@ typedef struct {
 _Static_assert(sizeof(ScePadData) == 120, "ScePadData must be 120 bytes");
 _Static_assert(offsetof(ScePadData, touchData) == 52, "touch data offset");
 _Static_assert(offsetof(ScePadData, timestamp) == 80, "timestamp offset");
+_Static_assert(sizeof(ScePadData) == VPAD_FRAME_BYTES, "frame size the hook copies");
 
 /* ---- system interfaces --------------------------------------------------- */
 
@@ -100,6 +101,7 @@ int sceKernelSendNotificationRequest(int, notify_request *, size_t, int);
 
 /* ---- state ------------------------------------------------------------------ */
 
+#define VP_KEEPALIVE_MS   50    /* refeed a still pad at this rate, see ps_tick */
 #define T_IDENTIFY      3000    /* AddDevice to its DEVICE_ADDED line */
 #define T_AMBIGUITY      300    /* after a match, watch for a second one */
 #define LINE_MAX_LEN    1024
@@ -114,8 +116,8 @@ typedef struct {
     pad_state last;             /* the pad's latest state, resent while PS is held from the menu */
     long ps_until;              /* ms; PS is added to the frames until then (0: not held) */
     int ps_active;              /* a frame with PS went out and the release is still to be sent */
-    uint64_t ts[4];             /* timestamps of the last frames we inserted */
-    unsigned ts_i;
+    int      has_last;          /* `last` holds a frame the pad really sent */
+    long     last_send;         /* ms; when it was fed, however that happened */
 } vslot;
 
 static mbus_bind_fn g_bind;
@@ -123,6 +125,22 @@ static int g_ready;                         /* vpad_init succeeded */
 static int32_t g_user = -1;
 static vslot g_slot[HOST_MAX_PADS];
 static void ps_tick(long now);
+
+/* The frames inserted into each virtual pad, kept so that a frame the game
+ * reads back can be recognised as ours: the handle it came through then
+ * belongs to that slot. This is the only reliable way found on 13.60 to tell
+ * the virtual pad from the real DualSense inside the game's process. */
+#define VP_FRAME_HIST 8
+static unsigned char g_sent[HOST_MAX_PADS][VP_FRAME_HIST][VPAD_FRAME_BYTES];
+static unsigned g_sent_n[HOST_MAX_PADS];     /* frames stored, up to VP_FRAME_HIST */
+static unsigned g_sent_i[HOST_MAX_PADS];     /* ring write position */
+static unsigned g_gen = 1;                   /* vpad_generation() */
+
+static void generation_bump(void)
+{
+    g_gen++;
+    if (!g_gen) g_gen = 1;
+}
 
 /* The identification under way: one at a time, so a DEVICE_ADDED line can
  * only belong to the device just asked for. */
@@ -437,6 +455,9 @@ int vpad_add(int slot)
     memset(&g_slot[slot], 0, sizeof g_slot[slot]);
     g_slot[slot].st = VP_QUEUED;
     g_slot[slot].handle = -1;
+    g_sent_n[slot] = 0;
+    g_sent_i[slot] = 0;
+    generation_bump();
     return 1;
 }
 
@@ -502,6 +523,9 @@ static void finish_identification(long now)
         log_line("slot %d: device %#llx removed: its pad left meanwhile", slot,
                  (unsigned long long)v->dev);
         memset(v, 0, sizeof *v);
+        g_sent_n[slot] = 0;
+        g_sent_i[slot] = 0;
+        generation_bump();
         return;
     }
     /* Leave the user assignment to the system dialog. Binding it ourselves
@@ -510,6 +534,7 @@ static void finish_identification(long now)
     log_line("slot %d: device %#llx created, waiting for system to assign user", slot, (unsigned long long)v->dev);
     v->st = VP_READY;
     log_line("slot %d: virtual pad ready", slot);
+    generation_bump();
     // ========================================================
 }
 
@@ -605,32 +630,121 @@ static void send_frame(int slot, const pad_state *st)
     d.connectedCount = 1;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     d.timestamp = (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
-    g_slot[slot].ts[g_slot[slot].ts_i & 3] = d.timestamp;
-    g_slot[slot].ts_i++;
+    {
+        unsigned k = g_sent_i[slot] % VP_FRAME_HIST;
 
+        memcpy(g_sent[slot][k], &d, VPAD_FRAME_BYTES);
+        g_sent_i[slot]++;
+        if (g_sent_n[slot] < VP_FRAME_HIST) g_sent_n[slot]++;
+    }
+
+    g_slot[slot].last_send = now_ms();
     if (scePadVirtualDeviceInsertData(g_slot[slot].handle, &d) != 0) {
         /* Stop feeding a device that refuses: it may not be ours any more. */
         log_line("slot %d: the virtual pad refused input, stopped feeding it", slot);
         g_slot[slot].st = VP_FAILED;
+        generation_bump();
     }
 }
 
-/* The timestamp of the last frame this slot's virtual pad received, so the
- * read hook can tell which game handle belongs to it. */
-int vpad_matches_timestamp(int slot, uint64_t stamp)
+/* Bytes 0..76 hold the buttons, both sticks, the triggers, the motion and the
+ * touch data: everything this file fills in, so a frame that agrees there is
+ * ours. 77..79 is padding, 80..87 the timestamp (the system writes its own)
+ * and 88.. the extension and device data, which a virtual pad leaves zero and
+ * the system may fill for a real controller. */
+#define VP_CORE_END  77
+#define VP_TAIL_FROM 88
+
+int vpad_frame_matches(const unsigned char *sent, const unsigned char *rd)
 {
     int i;
 
-    if (slot < 0 || slot >= HOST_MAX_PADS || !stamp) return 0;
-    for (i = 0; i < 4; i++) if (g_slot[slot].ts[i] == stamp) return 1;
-    return 0;
+    if (!sent || !rd) return 0;
+    for (i = 0; i < 80; i++) if (sent[i] != rd[i]) return 0;      /* everything but */
+    for (i = VP_TAIL_FROM; i < VPAD_FRAME_BYTES; i++)              /* the timestamp */
+        if (sent[i] != rd[i]) return 0;
+    return 1;
 }
 
+/* What still identifies the pad when the system fills the tail with something
+ * of its own: the data this file writes. */
+static int frame_core_matches(const unsigned char *sent, const unsigned char *rd)
+{
+    int i;
+
+    if (!sent || !rd) return 0;
+    for (i = 0; i < VP_CORE_END; i++) if (sent[i] != rd[i]) return 0;
+    return 1;
+}
+
+/* The marker send_frame always writes and no real controller reports:
+ * orientation (0, 0, 0, 1). It survives even when the system rewrites the
+ * input fields, so it still says "this frame came through one of our pads",
+ * and its absence says the opposite: a real controller (a DualSense reports a
+ * real quaternion there), which is not ours to touch. */
+int vpad_frame_is_ours(const unsigned char *fr)
+{
+    static const unsigned char zero[4] = { 0, 0, 0, 0 };
+    static const unsigned char one[4] = { 0, 0, 0x80, 0x3F };   /* 1.0f */
+
+    return fr && !memcmp(fr + 12, zero, 4) && !memcmp(fr + 16, zero, 4) &&
+           !memcmp(fr + 20, zero, 4) && !memcmp(fr + 24, one, 4);
+}
+
+int vpad_slot_for_frame(const unsigned char *frame, int *rank_out)
+{
+    int slot, k, best = -1, best_rank = 0, tie = 0;
+
+    if (rank_out) *rank_out = 0;
+    if (!frame) return -1;
+    for (slot = 0; slot < HOST_MAX_PADS; slot++) {
+        int rank = 0;
+
+        if (!vpad_live(slot)) continue;
+        for (k = 0; k < (int)g_sent_n[slot]; k++) {
+            if (!frame_core_matches(g_sent[slot][k], frame)) continue;
+            rank = vpad_frame_matches(g_sent[slot][k], frame) ? 3 : 2;
+            break;
+        }
+        if (!rank && vpad_frame_is_ours(frame)) {
+            /* It is one of ours, but which one is only known with one pad. */
+            rank = 1;
+            if (vpad_live_count() > 1) continue;
+        }
+        if (!rank) continue;
+        if (rank > best_rank) {
+            best_rank = rank;
+            best = slot;
+            tie = 0;
+        } else if (rank == best_rank) {
+            tie = 1;
+        }
+    }
+    if (tie) return -1;             /* two pads carry the same input: no answer */
+    if (rank_out) *rank_out = best_rank;
+    return best;
+}
+
+int vpad_last_frame(int slot, unsigned char *out)
+{
+    unsigned k;
+
+    if (slot < 0 || slot >= HOST_MAX_PADS || !out || !g_sent_n[slot]) return 0;
+    k = (g_sent_i[slot] + VP_FRAME_HIST - 1) % VP_FRAME_HIST;
+    memcpy(out, g_sent[slot][k], VPAD_FRAME_BYTES);
+    return 1;
+}
+
+unsigned vpad_generation(void) { return g_gen; }
+
+/* The pad's state is kept even before the device is identified: identification
+ * takes a moment, and the pad may send reports during it. */
 void vpad_update(int slot, const pad_state *st)
 {
-    if (!vpad_live(slot)) return;
+    if (slot < 0 || slot >= HOST_MAX_PADS) return;
     g_slot[slot].last = *st;
-    send_frame(slot, st);
+    g_slot[slot].has_last = 1;
+    if (vpad_live(slot)) send_frame(slot, st);
 }
 
 /* Holds PS on a virtual pad for `ms`, as pressing the PS button on the pad
@@ -645,17 +759,30 @@ int vpad_press_ps(int slot, int ms)
     return 1;
 }
 
-/* Keeps the PS frames going (the pad may be silent) and ends the press. */
+/* Keeps the PS frames going (the pad may be silent), ends the press, and keeps
+ * a still pad's device fed.
+ *
+ * The last one matters for the handle mapping: the system answers a read of a
+ * virtual pad that has no fresh data with a resting frame of its own (sticks
+ * 128, identity orientation). That frame carries our marker but not our data,
+ * so the pad can only be recognised at the weakest level - and with two
+ * virtual pads that level is not enough to tell them apart. Re-sending the
+ * pad's last state keeps the device fresh, so reads carry our data again. */
 static void ps_tick(long now)
 {
     int i;
 
     for (i = 0; i < HOST_MAX_PADS; i++) {
         vslot *v = &g_slot[i];
-        if (!v->ps_active || v->st != VP_READY) continue;
-        if (v->ps_until && now >= v->ps_until) v->ps_until = 0;       /* released */
-        send_frame(i, &v->last);
-        if (!v->ps_until) v->ps_active = 0;
+
+        if (v->st != VP_READY || !v->has_last) continue;
+        if (v->ps_active) {
+            if (v->ps_until && now >= v->ps_until) v->ps_until = 0;   /* released */
+            send_frame(i, &v->last);
+            if (!v->ps_until) v->ps_active = 0;
+            continue;
+        }
+        if (now - v->last_send >= VP_KEEPALIVE_MS) send_frame(i, &v->last);
     }
 }
 
@@ -667,10 +794,21 @@ void vpad_cycle_all(void)
     int i;
 
     for (i = 0; i < HOST_MAX_PADS; i++) {
+        pad_state last;
+        int had_last;
+
         if (g_slot[i].st != VP_READY) continue;
         log_line("slot %d: refreshing the virtual pad for the game", i);
+        /* vpad_remove() and vpad_add() clear the slot, but what the pad last
+         * sent is still true and is what lets the new device start fed: games
+         * read the pad within milliseconds of it appearing, and without this
+         * the system answers those reads with a resting frame of its own. */
+        last = g_slot[i].last;
+        had_last = g_slot[i].has_last;
         vpad_remove(i);
         vpad_add(i);
+        g_slot[i].last = last;
+        g_slot[i].has_last = had_last;
     }
 }
 
@@ -686,12 +824,18 @@ void vpad_remove(int slot)
         scePadVirtualDeviceDeleteDevice(v->handle);
         log_line("slot %d: virtual DualSense removed", slot);
         memset(v, 0, sizeof *v);
+        g_sent_n[slot] = 0;
+        g_sent_i[slot] = 0;
+        generation_bump();
         break;
     case VP_PENDING:
         v->remove_when_found = 1;       /* finish_identification deletes it */
         break;
     default:
         memset(v, 0, sizeof *v);
+        g_sent_n[slot] = 0;
+        g_sent_i[slot] = 0;
+        generation_bump();
         break;
     }
 }

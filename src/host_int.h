@@ -166,6 +166,9 @@ typedef struct {
     uint16_t map_handle;
     uint8_t map[1024];
     int map_len;
+
+    int notes;                      /* notifications seen, for the log */
+    int wrote;                      /* output reports written, for the log */
 } le_link;
 
 typedef struct {
@@ -174,6 +177,8 @@ typedef struct {
     int connected;          /* the ACL link is up */
     unsigned handle;
     int pairing;            /* we found it in pairing mode */
+    int pairing_adv;        /* its advertising said it is discoverable */
+    int knock;              /* neutral output reports sent while waiting for input */
     long t_create, t_conn;
 
     int auth_sent, auth_ok, enc_sent, enc_on;

@@ -53,6 +53,10 @@ typedef struct {
     uint16_t vid, pid;
     const char *profile;
     unsigned char addr[6];
+    /* The pad was advertising as discoverable when it was found, which is how a
+     * controller in pairing mode announces itself. It stays unusable until it
+     * finishes pairing, so the virtual pad waits for it (see ps5_main.c). */
+    uint8_t pairing_adv;
 } pad_info;
 
 static inline void pad_state_reset(pad_state *s)
