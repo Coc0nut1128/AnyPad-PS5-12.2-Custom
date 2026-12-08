@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.1.15
+
+- **Where the loop's time goes, every five seconds.** A controller's frames are read in
+  `host_poll()` and nowhere else, so a loop that cannot come round often enough is losing
+  input - and 2.1.14 showed a Switch Pro at 0 to 17 frames per second while it reported in
+  its full format. The log now carries `loop: 1200 round(s) in 5000 ms (worst gap 12 ms) -
+  host 900, pads 3100, web 5, vib 40 ms`, which says whether feeding the virtual pad is
+  eating the loop, or the frames are simply not being delivered.
+
 ## 2.1.14
 
 - **The frames are not being rejected, they are not arriving**, and the two remaining
