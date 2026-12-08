@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.1.6
+
+- **Fixed: no Classic controller could be found, and the log filled with `0x0c`.** A
+  Bluetooth LE scan and a Classic inquiry cannot run at once on this chip: it answers the
+  inquiry with `0x0c` (Command Disallowed). Because that cleared the "inquiry running"
+  flag, the next poll - four milliseconds later - sent it again, for as long as the
+  pairing window was open. One console log held twenty thousand of those lines, and the
+  inquiry never ran, so a Switch Pro could not be discovered or paired at all. The LE scan
+  and the inquiry now take turns, six seconds each, while the pairing window is open, and
+  a refused inquiry waits two seconds and says so once instead of spinning.
+
 ## 2.1.5
 
 - **A pad whose stored key no longer matches is now forgotten instead of being turned

@@ -1083,8 +1083,14 @@ static void on_event(host_t *h, const unsigned char *ev, int len)
 
     case 0x0F:  /* Command Status: status, credits, opcode */
         if (len >= 6 && le16(ev + 4) == OP_INQUIRY) {
-            log_line("inquiry: controller answered status %#04x", ev[2]);
-            if (ev[2] != 0) h->inquiring = 0;
+            if (ev[2] == 0) break;
+            h->inquiring = 0;
+            h->inq_retry_at = now_ms() + 2000;
+            if (h->inq_fails++ < 3 || now_ms() - h->inq_log_at > 30000) {
+                h->inq_log_at = now_ms();
+                log_line("inquiry: refused (status %#04x); the radio is busy, "
+                         "trying again in 2 s", ev[2]);
+            }
         }
         if (len < 6 || ev[2] == 0) break;
         if (le16(ev + 4) == OP_CREATE_CONNECTION && ev[2] == 0x0B) purge_stale_links(h);
@@ -1311,6 +1317,33 @@ static void start_inquiry(host_t *h)
     }
 }
 
+/* ---- one radio, two kinds of scanning -------------------------------
+ *
+ * A Bluetooth LE scan and a Classic inquiry cannot run at the same time on this
+ * chip: it answers the inquiry with 0x0c (Command Disallowed), and because that
+ * cleared the "inquiry running" flag, the next poll sent it again - every four
+ * milliseconds, for as long as the pairing window was open. A console log held
+ * twenty thousand of those lines and no Classic controller could ever be found,
+ * which is what made a Switch Pro impossible to pair. The two scans now take
+ * turns while the window is open. */
+#define SCAN_PHASE_MS 6000
+
+static void scan_phase_tick(host_t *h, long now)
+{
+    if (now >= h->pair_until) {
+        h->scan_phase = -1;
+        return;
+    }
+    if (h->scan_phase < 0) {                    /* first look: LE goes first */
+        h->scan_phase = 0;
+        h->scan_next = now + SCAN_PHASE_MS;
+        return;
+    }
+    if (now < h->scan_next) return;
+    h->scan_next = now + SCAN_PHASE_MS;
+    h->scan_phase = h->scan_phase ? 0 : 1;
+}
+
 void host_poll(host_t *h, int timeout_ms)
 {
     long now;
@@ -1320,6 +1353,7 @@ void host_poll(host_t *h, int timeout_ms)
 
     pump(h, timeout_ms);
     now = now_ms();
+    scan_phase_tick(h, now);
     for (i = 0; i < HOST_MAX_PADS; i++) {
         if (!h->links[i].used) continue;
         link_step(h, &h->links[i], now);
@@ -1343,13 +1377,12 @@ void host_poll(host_t *h, int timeout_ms)
         h->probes = 0;
     }
 
-    /* Keep searching through the pairing window, one pad at a time.
-     *
-     * 2.0.15 suppressed this while a pad was connected, on the guess that the
-     * inquiry was starving the link. Measured: no difference at all, and it
-     * would have stopped a second Classic pad from being found. */
-    if (now < h->pair_until && !h->inquiring && !linking) start_inquiry(h);
-    if (now >= h->pair_until && h->inquiring) {
+    /* Keep searching through the pairing window, one pad at a time, taking
+     * turns with the LE scan (see scan_phase_tick). */
+    if (h->scan_phase == 1 && now < h->pair_until && !h->inquiring && !linking &&
+        now >= h->inq_retry_at)
+        start_inquiry(h);
+    if ((now >= h->pair_until || h->scan_phase != 1) && h->inquiring) {
         send_cmd(h, OP_INQUIRY_CANCEL, NULL, 0);
         h->inquiring = 0;
     }

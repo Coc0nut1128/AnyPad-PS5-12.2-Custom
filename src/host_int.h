@@ -247,6 +247,13 @@ struct host {
     link_t *dhkey_owner;            /* the link a DHKey is being made for */
 
     long pair_until;
+    /* One radio: LE scanning and the Classic inquiry take turns, see
+     * scan_phase_tick(). -1: neither. */
+    int  scan_phase;
+    long scan_next;
+    long inq_retry_at;              /* an inquiry the chip refused is not repeated at once */
+    long inq_log_at;
+    int  inq_fails;
     long pair_start;                /* when this pairing window started */
     int pair_connected_count;       /* how many pads connected in this window */
     long le_cooldown_until;        /* 新增：蓝牙 LE 冷却时间 */
