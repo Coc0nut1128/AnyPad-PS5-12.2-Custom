@@ -292,8 +292,8 @@ static void handle(web_t *w, int fd, char *req)
     } else if (strcmp(method, "GET") == 0 && strcmp(path, "/api/log") == 0) {
         api_log(w, fd);
     } else if (strcmp(method, "POST") == 0 && strcmp(path, "/api/pair") == 0 && h) {
-        host_pair(h, 60);
-        log_line("web: pairing started");
+        host_pair_user(h, 60);          /* scanning goes on with pads connected */
+        log_line("web: pairing started by the user (60 s)");
         respond_text(fd, 200, "{\"ok\":true}");
     } else if (strcmp(method, "POST") == 0 && strncmp(path, "/api/forget?addr=", 17) == 0 && h) {
         unsigned char a[6];

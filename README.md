@@ -16,7 +16,11 @@ Firmware 12.20 introduces strict security checks that block static `libScePad.sp
 
 ### 2. Pairing a Third-Party Controller
 - Load `AnyPad-PS5-2.1.0.elf` via your payload manager (e.g., etaHEN).
-- **Auto-Scan**: the payload opens a **5-minute background pairing window** at start-up. It closes early once four controllers are connected (`HOST_MAX_PADS`).
+- **Auto-Scan**: the payload opens a **5-minute background pairing window** at start-up,
+  and searching **stops as soon as the first controller is connected**; an inquiry sweeps
+  the whole radio and would make a connected controller lag. To add another controller,
+  press **"Pair a controller (60 s)"** on the web page (or create `/data/anypad/pair`) and
+  pair within that minute.
 - Put your third-party controller into pairing mode (e.g. hold the Xbox pair button until it flashes quickly).
 - **Bluetooth LE Xbox controllers, first pairing only**: after the console reports the controller as connected, its guide button can keep flashing and the controller sends nothing for **about two minutes**. This is that controller's own pairing-mode exit timing, not something the payload can shorten; nothing else is blocked while it happens. **Wait until the guide button goes solid** - the console's user-selection screen appears then, and the controller is immediately usable. It happens once per pairing; afterwards, pressing the guide button reconnects instantly. It is specific to this controller family: pinning this down took weeks of logs, and no other pad has shown it.
 

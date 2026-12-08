@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.1.10
+
+- **The web page has a pairing button.** `/api/pair` existed but nothing on the page
+  called it, so with the automatic scan now stopping at the first controller there was no
+  way to add a second one from the menu. "Pair a controller (60 s)" sits in the pairing
+  section and shows the countdown while it runs (`Searching for controllers, 41 s left`).
+  It opens a user-requested window, which keeps scanning with controllers connected;
+  `/data/anypad/pair` does the same from a file.
+
 ## 2.1.9
 
 - **Fixed: heavy input lag once a controller was connected.** The pairing window scans

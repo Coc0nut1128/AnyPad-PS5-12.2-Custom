@@ -80,6 +80,10 @@ pre { margin: 10px 0 0; max-height: 320px; overflow: auto; font-size: 12px; colo
       • When the user-selection screen appears, choose <b>"Quick Play / Guest"</b> or create a new user. / 当用户选择界面出现时，选择 <b>“快速游玩 / 访客”</b>或新建用户。<br>
       <i style="color: #aaa;">* For the first pairing, wait for the Xbox guide button to stop flashing before operating. / 首次配对时，请等待 Xbox 手柄西瓜键停止闪烁后再操作。</i>
     </p>
+    <div class="row" style="margin-top:12px">
+      <button id="pair" class="solid">Pair a controller (60 s) / 配对手柄（60 秒）</button>
+      <span id="pairhint" class="hint">The automatic scan stops once one controller is connected. Use this to add another. / 连上一只手柄后自动扫描会停止，要再加手柄请点这里。</span>
+    </div>
   </section>
 
   <section>
@@ -203,6 +207,11 @@ function renderPaired(list, pads) {
   }
 }
 
+async function pairNow() {
+  try { await api("POST", "/api/pair"); } catch (e) {}
+  refresh();
+}
+
 async function refresh() {
   try {
     const s = await api("GET", "/api/state");
@@ -215,6 +224,11 @@ async function refresh() {
       if (s.bluetooth === "trying") $("status").textContent = "Connecting Bluetooth... / 连接蓝牙中...";
     }
     if ($("btfail")) $("btfail").hidden = s.bluetooth !== "failed";
+    if ($("pair")) $("pair").disabled = !s.running;
+    if ($("pairhint"))
+      $("pairhint").textContent = s.pairing > 0
+        ? "Searching for controllers, " + s.pairing + " s left / 正在搜索手柄，剩余 " + s.pairing + " 秒"
+        : "The automatic scan stops once one controller is connected. Use this to add another. / 连上一只手柄后自动扫描会停止，要再加手柄请点这里。";
     if ($("btreason")) $("btreason").textContent = s.reason || "";
 
     // 渲染列表
@@ -241,6 +255,7 @@ bind("stop", async () => {
   try { await api("POST", "/api/stop"); } catch (e) {}
   $("status").textContent = "Stopping... / 正在停止...";
 });
+bind("pair", pairNow);
 bind("showlog", async () => {
   const pre = $("log");
   if (!pre.hidden) { pre.hidden = true; $("showlog").textContent = "View Log / 查看日志"; return; }
