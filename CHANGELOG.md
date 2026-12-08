@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.1.26
+
+- **Nothing is written to a controller that is behaving.** 2.1.25's count settled the
+  question: sixty to eighty per cent of the frames that do arrive come on schedule, which
+  is what bursts look like - the pad streams properly, then pauses - and not what uniform
+  loss looks like. Each pause lines up with a packet we send, since the pad answers every
+  one and stops reporting while it does. With the link kept active (2.1.19) it no longer
+  drops back on its own, so the periodic reminder is gone: a pad that falls silent is
+  still woken by the five-second check, and nothing else is sent.
+
 ## 2.1.25
 
 - **Reverted the event reads to 16**, which is what 2.1.23 had working: with 6 the HCI

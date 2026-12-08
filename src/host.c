@@ -844,34 +844,13 @@ void init_tick(host_t *h, link_t *l, long now)
      * which is exactly the "goes quiet, comes back when asked" cycle a console
      * log showed. The wake-up sequence is therefore repeated while the link is
      * up, not only once it has already gone quiet. */
-    if (l->ready && l->prof->keepalive_report &&
-        now - l->t_wake >= VPAD_KEEPALIVE_MS) {
-        unsigned char kb[128];
-        int kn = l->prof->keepalive_report(l->pctx.bytes, &l->out, kb + 1,
-                                           (int)sizeof kb - 1);
-
-        l->t_wake = now;
-        if (kn > 0) send_report(h, l, kb, kn);
-        if (l->rewakes++ < 3)
-            log_line("pad %s: keepalive every %d ms", addr_str(l->addr),
-                     VPAD_KEEPALIVE_MS);
-    } else if (l->ready && l->prof->init_report && !l->prof->keepalive_report &&
-               now - l->t_wake >= VPAD_REWAKE_MS) {
-        int first = l->rewakes < 3;
-
-        l->rewakes++;
-        l->t_wake = now;
-        l->init_done = 0;
-        l->init_step = 0;
-        l->init_rounds = 0;
-        /* Only the report-mode subcommand: four of them every two seconds made
-         * the pad answer four times, and its report stream paused while it did.
-         * One is enough to keep the full report coming. */
-        l->init_max_step = 1;
-        if (first)
-            log_line("pad %s: keeping its full report alive (every %d ms)",
-                     addr_str(l->addr), VPAD_REWAKE_MS);
-    }
+    /* Nothing is sent to a pad that is behaving. Every packet the host writes is
+     * answered, and the pad's report stream pauses while it answers - measured
+     * as bursts of on-time frames separated by 200 to 500 ms of silence, about a
+     * third of the frames lost. With the link kept active (see the connection
+     * handler) the pad no longer drops back on its own, so the reminder is gone;
+     * a pad that does fall silent is woken by the check further down.
+     */
 
     if (l->t_stat == 0) l->t_stat = now;
     if (now - l->t_stat >= 5000) {
