@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.1.9
+
+- **Fixed: heavy input lag once a controller was connected.** The pairing window scans
+  for five minutes, and that scanning went on with controllers already in use. A Classic
+  inquiry sweeps every channel of the radio, so a Classic pad's link is starved while it
+  runs - a log of two connected pads shows an inquiry every ten seconds for the whole
+  session, and an NS Pro was barely usable while the Xbox pad on the same radio was
+  sluggish too. Searching now stops as soon as the first controller is up; the window is
+  only kept open while controllers are connected when **the user asked to pair**, which is
+  what adding a second pad needs.
+- `/data/anypad/pair` (and the menu's pairing button) uses that user-requested window;
+  the automatic one at start-up closes at the first controller.
+
 ## 2.1.8
 
 - **Fixed: no Bluetooth device could be found at all, not even a television that had

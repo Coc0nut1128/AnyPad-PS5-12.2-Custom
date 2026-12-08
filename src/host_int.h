@@ -247,6 +247,7 @@ struct host {
     link_t *dhkey_owner;            /* the link a DHKey is being made for */
 
     long pair_until;
+    int  pair_user;                 /* the user asked to pair, not the auto window */
     long inq_retry_at;              /* an inquiry the chip refused is not repeated at once */
     long inq_log_at;
     int  inq_fails;

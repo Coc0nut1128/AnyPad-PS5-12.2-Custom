@@ -343,7 +343,7 @@ static void check_flags(long now)
     }
     if (g_host && access(PAIR_FLAG, F_OK) == 0) {
         unlink(PAIR_FLAG);
-        host_pair(g_host, PAIR_SECONDS);
+        host_pair_user(g_host, PAIR_SECONDS);
         notify("AnyPad PS5: pairing for %d s / 配对中 %d 秒.\nPut controller in pairing mode / 请手柄进入配对模式", PAIR_SECONDS, PAIR_SECONDS);
     }
 }

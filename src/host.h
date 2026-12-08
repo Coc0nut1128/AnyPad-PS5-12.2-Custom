@@ -42,6 +42,16 @@ void    host_close(host_t *h);
 
 void host_poll(host_t *h, int timeout_ms);
 
+/* 1 while looking for controllers is wanted: the pairing window is open and
+ * either the user asked for it or no controller is connected yet. An inquiry
+ * sweeps every channel and starves a Classic pad's link, so it is not run while
+ * a controller is in use unless the user asked to add another. */
+int  host_scan_wanted(const host_t *h);
+
+/* host_pair(), but for a request made by the user: scanning then goes on even
+ * with controllers connected, so a second one can be added. */
+void host_pair_user(host_t *h, int seconds);
+
 /* Searches for pads in pairing mode for `seconds`. */
 int  host_pair(host_t *h, int seconds);
 

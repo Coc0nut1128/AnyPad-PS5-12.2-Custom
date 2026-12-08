@@ -1317,6 +1317,29 @@ static void start_inquiry(host_t *h)
     }
 }
 
+/* Is any pad fully up? */
+static int any_ready(const host_t *h)
+{
+    int i;
+
+    for (i = 0; i < HOST_MAX_PADS; i++)
+        if (h->links[i].used && h->links[i].ready) return 1;
+    return 0;
+}
+
+int host_scan_wanted(const host_t *h)
+{
+    if (now_ms() >= h->pair_until) return 0;
+    if (h->pair_user) return 1;                 /* the user asked to add one */
+    return !any_ready(h);                       /* the auto window stops here */
+}
+
+void host_pair_user(host_t *h, int seconds)
+{
+    host_pair(h, seconds);
+    h->pair_user = 1;                   /* scanning goes on with pads connected */
+}
+
 /* ---- one radio, two kinds of scanning -------------------------------
  *
  * A Bluetooth LE scan and a Classic inquiry cannot run at the same time on this
@@ -1358,14 +1381,16 @@ void host_poll(host_t *h, int timeout_ms)
         h->probes = 0;
     }
 
-    /* Keep searching through the pairing window, one pad at a time. */
-    /* The LE scan and the inquiry do run together - a console log from 2.1.4
-     * shows both working - as long as the LE scan is left alone. Toggling it on
-     * and off, which an earlier version did to "share" the radio, is what made
-     * the chip refuse the inquiry with 0x0c. Only the refusal is handled now. */
-    if (now < h->pair_until && !h->inquiring && !linking && now >= h->inq_retry_at)
+    /* Keep searching through the pairing window, one pad at a time - but not
+     * while a controller is in use. A Classic inquiry sweeps every channel and
+     * starves the link of a Classic pad, and takes half the radio with it: two
+     * connected pads became unusable while it ran. The LE scan and the inquiry
+     * do coexist (a 2.1.4 log shows both working), so there is nothing to
+     * toggle; a pair request from the user is what allows searching while a
+     * controller is connected. */
+    if (host_scan_wanted(h) && !h->inquiring && !linking && now >= h->inq_retry_at)
         start_inquiry(h);
-    if (now >= h->pair_until && h->inquiring) {
+    if (!host_scan_wanted(h) && h->inquiring) {
         send_cmd(h, OP_INQUIRY_CANCEL, NULL, 0);
         h->inquiring = 0;
     }
@@ -1373,6 +1398,7 @@ void host_poll(host_t *h, int timeout_ms)
 
 int host_pair(host_t *h, int seconds)
 {
+    h->pair_user = 0;
     h->pair_until = now_ms() + (long)seconds * 1000;
     h->pair_start = now_ms();
     h->pair_connected_count = 0;
