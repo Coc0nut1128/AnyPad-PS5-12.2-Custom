@@ -764,6 +764,8 @@ void link_input(host_t *h, link_t *l, const unsigned char *rep, int len)
 
     if (!l->prof || len < 1) return;
     l->raw_reports++;
+    l->last_rep = rep[0];
+    l->last_rep_len = len;
     r = l->prof->parse(l->pctx.bytes, rep, len, &l->st);
     if (r != PARSE_NONE) l->parsed_reports++;
     if (r == PARSE_FULL && !l->full) {
@@ -818,9 +820,10 @@ void init_tick(host_t *h, link_t *l, long now)
 
     if (l->t_stat == 0) l->t_stat = now;
     if (now - l->t_stat >= 5000) {
-        log_line("pad %s: %u frame(s) arrived, %u understood, in %ld ms",
+        log_line("pad %s: %u frame(s) arrived, %u understood, in %ld ms "
+                 "(last id %#04x, %d byte(s))",
                  addr_str(l->addr), l->raw_reports, l->parsed_reports,
-                 now - l->t_stat);
+                 now - l->t_stat, l->last_rep, l->last_rep_len);
         l->raw_reports = 0;
         l->parsed_reports = 0;
         l->t_stat = now;

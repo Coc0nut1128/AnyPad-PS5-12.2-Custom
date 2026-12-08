@@ -180,6 +180,8 @@ typedef struct {
     int pairing_adv;        /* its advertising said it is discoverable */
     int knock;              /* neutral output reports sent while waiting for input */
     unsigned raw_reports;   /* frames the pad sent, understood or not */
+    unsigned char last_rep;     /* report id of the last frame */
+    int      last_rep_len;
     unsigned parsed_reports;
     long     t_stat;
     long t_create, t_conn;

@@ -431,7 +431,14 @@ int main(void)
     }
 
     while (!g_stop && !g_web_stop) {
+        static long last_loop;
         long now;
+
+        /* The loop has to come round every few milliseconds: a controller's frames
+         * are read here and nowhere else, so a stall shows up as missing input. */
+        if (last_loop && now_ms() - last_loop > 100)
+            log_line("main loop was held up for %ld ms", now_ms() - last_loop);
+        last_loop = now_ms();
 
         if (g_host) host_poll(g_host, 4);
         else usleep(4000);

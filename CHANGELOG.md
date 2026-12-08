@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.1.14
+
+- **The frames are not being rejected, they are not arriving**, and the two remaining
+  causes are now measured. 2.1.13 showed a Switch Pro whose frames were all understood
+  (`48 arrived, 48 understood`) and then **five seconds with not one frame**. Every five
+  seconds the line now also carries the id and length of the last frame, so a pad that has
+  gone back to its change-only simple mode is visible, and the main loop logs any stall
+  over 100 ms (`main loop was held up for N ms`) - it is the only place a controller's
+  frames are read, so a stall there shows up as missing input.
+
 ## 2.1.13
 
 - **Measure whether the controller is silent or its frames are being thrown away.**
