@@ -764,6 +764,14 @@ void link_input(host_t *h, link_t *l, const unsigned char *rep, int len)
 
     if (!l->prof || len < 1) return;
     l->raw_reports++;
+    if (rep[0] == 0x30 || rep[0] == 0x3F) {
+        if (l->t_last_in && now_ms() - l->t_last_in > l->max_gap)
+            l->max_gap = now_ms() - l->t_last_in;
+        l->t_last_in = now_ms();
+        l->in_frames++;
+    } else if (rep[0] == 0x21) {
+        l->ack_frames++;
+    }
     l->last_rep = rep[0];
     l->last_rep_len = len;
     r = l->prof->parse(l->pctx.bytes, rep, len, &l->st);
@@ -838,14 +846,9 @@ void init_tick(host_t *h, link_t *l, long now)
 
     if (l->t_stat == 0) l->t_stat = now;
     if (now - l->t_stat >= 5000) {
-        if (l->raw_reports)
-            log_line("pad %s: %u frame(s) arrived, %u understood, in %ld ms "
-                     "(last id %#04x, %d byte(s))",
-                     addr_str(l->addr), l->raw_reports, l->parsed_reports,
-                     now - l->t_stat, l->last_rep, l->last_rep_len);
-        else
-            log_line("pad %s: nothing at all in %ld ms", addr_str(l->addr),
-                     now - l->t_stat);
+        log_line("pad %s: %u input frame(s) (%u ack), longest silence %ld ms, "
+                 "in %ld ms", addr_str(l->addr), l->in_frames, l->ack_frames,
+                 l->max_gap, now - l->t_stat);
 
         /* A pad that has gone quiet is asked for its report mode again: these
          * controllers are known to drop back to their change-only simple report,
@@ -862,6 +865,9 @@ void init_tick(host_t *h, link_t *l, long now)
         }
         l->raw_reports = 0;
         l->parsed_reports = 0;
+        l->in_frames = 0;
+        l->ack_frames = 0;
+        l->max_gap = 0;
         l->last_rep = 0;
         l->last_rep_len = 0;
         l->t_stat = now;

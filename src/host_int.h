@@ -187,6 +187,10 @@ typedef struct {
     int      last_rep_len;
     unsigned parsed_reports;
     long     t_stat;
+    unsigned in_frames;         /* 0x30 reports: the pad's own state */
+    unsigned ack_frames;        /* 0x21: answers to our subcommands */
+    long     t_last_in;         /* when the last 0x30 arrived */
+    long     max_gap;           /* longest silence between two of them */
     long     t_wake;            /* last time the pad was asked for its full report */
     unsigned rewakes;
     long t_create, t_conn;

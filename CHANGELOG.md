@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.1.18
+
+- **The input rate is now counted on its own, with the longest silence in each window.**
+  2.1.17 stopped the pad going quiet every five seconds, but two thirds of the frames it
+  sends are `0x21` answers to our own subcommands, which hid the real figure. Each five
+  seconds the line now reports the pad's state frames only, the answers separately, and
+  the longest gap between two state frames - a pad that delivers five seconds of movement
+  in one burst is a different fault from one that reports slowly but steadily:
+  `pad …: 41 input frame(s) (16 ack), longest silence 38 ms, in 5000 ms`.
+
 ## 2.1.17
 
 - **The pad's full report is kept alive instead of being revived.** A log showed the
