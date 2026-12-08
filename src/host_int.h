@@ -195,6 +195,7 @@ typedef struct {
     long     max_gap;           /* longest silence between two of them */
     long     t_wake;            /* last time the pad was asked for its full report */
     unsigned rewakes;
+    int      init_max_step;     /* 0: the whole wake-up; 1: only the report mode */
     long t_create, t_conn;
 
     int auth_sent, auth_ok, enc_sent, enc_on;

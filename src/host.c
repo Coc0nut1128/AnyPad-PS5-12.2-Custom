@@ -839,6 +839,10 @@ void init_tick(host_t *h, link_t *l, long now)
         l->init_done = 0;
         l->init_step = 0;
         l->init_rounds = 0;
+        /* Only the report-mode subcommand: four of them every two seconds made
+         * the pad answer four times, and its report stream paused while it did.
+         * One is enough to keep the full report coming. */
+        l->init_max_step = 1;
         if (first)
             log_line("pad %s: keeping its full report alive (every %d ms)",
                      addr_str(l->addr), VPAD_REWAKE_MS);
@@ -886,6 +890,8 @@ void init_tick(host_t *h, link_t *l, long now)
     }
 
     if (l->init_done || !l->prof->init_report) return;
+    if (!l->init_done && l->init_step == 0 && l->rewakes == 0) l->init_max_step = 0;
+
     if (l->init_step < 0) {                     /* between rounds */
         if (l->full) l->init_done = 1;
         else if (now - l->t_init >= T_INIT_RETRY) l->init_step = 0;
@@ -898,6 +904,10 @@ void init_tick(host_t *h, link_t *l, long now)
         send_report(h, l, buf, n);
         l->init_step++;
         l->t_init = now;
+        if (l->init_max_step && l->init_step >= l->init_max_step) {
+            l->init_done = 1;
+            l->init_step = 0;
+        }
         return;
     }
     l->init_rounds++;

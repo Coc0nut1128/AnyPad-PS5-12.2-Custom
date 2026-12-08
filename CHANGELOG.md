@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.1.20
+
+- **The periodic reminder is one subcommand instead of four.** 2.1.19's link policy did not
+  change the bursts (`longest silence 1918, 1323, 1920, 1013, 1739 ms`), but the pad does
+  now stay in its full report - `went quiet` no longer appears at all. The reminder that
+  keeps it there was sending the whole four-step sequence every two seconds, and the pad
+  answers each step; its report stream pauses while it does. Only the report-mode
+  subcommand is sent now.
+
 ## 2.1.19
 
 - **Fixed: input arrived in bursts about a second apart, which at the console is input
