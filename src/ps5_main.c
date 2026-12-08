@@ -231,7 +231,24 @@ static void on_connect(void *ud, int slot, const pad_info *info)
 
 static void on_state(void *ud, int slot, const pad_state *st)
 {
+    static unsigned long reports[HOST_MAX_PADS];
+    static long last_log;
+    long now = now_ms();
+
     (void)ud;
+    if (slot >= 0 && slot < HOST_MAX_PADS) reports[slot]++;
+    if (last_log == 0) last_log = now;
+    if (now - last_log >= 5000) {
+        int i;
+
+        for (i = 0; i < HOST_MAX_PADS; i++) {
+            if (!reports[i]) continue;
+            log_line("slot %d: %lu input reports in %ld ms", i, reports[i],
+                     now - last_log);
+            reports[i] = 0;
+        }
+        last_log = now;
+    }
     if (slot >= 0 && slot < HOST_MAX_PADS && !g_first_input_logged[slot]) {
         g_first_input_logged[slot] = 1;
         log_line("slot %d: first input report %ld ms after the link came up",

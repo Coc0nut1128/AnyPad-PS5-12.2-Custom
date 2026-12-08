@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.1.12
+
+- **The report rate of each controller is now measured**, because the input path can only
+  be as good as the frames coming in: `slot 0: 121 input reports in 5000 ms` every five
+  seconds, and `pad …: now reporting in its full format` when a pad leaves its simple
+  report mode. A Classic pad still in simple mode reports only on changes, which looks
+  like lag at an account screen and is not something the console side can fix.
+- **The "no input yet" knocks no longer burn out in milliseconds on a pad without an
+  output report** (the Switch Pro's profile has none): `send_output` returned before
+  touching the timestamp they wait on, so fifteen of them went out inside 65 ms.
+
 ## 2.1.11
 
 - **Fixed: a controller on its own was still unusable, because the LE scan never

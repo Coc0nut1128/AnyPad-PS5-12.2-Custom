@@ -764,7 +764,10 @@ void link_input(host_t *h, link_t *l, const unsigned char *rep, int len)
 
     if (!l->prof || len < 1) return;
     r = l->prof->parse(l->pctx.bytes, rep, len, &l->st);
-    if (r == PARSE_FULL) l->full = 1;
+    if (r == PARSE_FULL && !l->full) {
+        l->full = 1;
+        log_line("pad %s: now reporting in its full format", addr_str(l->addr));
+    }
     if (r != PARSE_NONE && l->ready && h->ev.on_state)
         h->ev.on_state(h->ev.ud, slot_of(h, l), &l->st);
 }
@@ -815,7 +818,8 @@ void init_tick(host_t *h, link_t *l, long now)
      * host to speak first. An Xbox pad ignores a single output report written
      * the moment the link comes up and then stays quiet for over a minute, so
      * keep knocking for a while before leaving it alone. */
-    if (l->ready && !l->full && l->knock < 15 && now - l->t_out >= 2000) {
+    if (l->ready && !l->full && l->prof->build_output && l->knock < 15 &&
+        now - l->t_out >= 2000) {
         l->knock++;
         log_line("pad %s: no input yet, output report again (%d)",
                  addr_str(l->addr), l->knock);
