@@ -182,8 +182,8 @@ static long g_used[16];
 static int  g_used_n;
 
 /* One borrowed page per process (see find_cave_page). */
-#define CAVE_STUB_BYTES  96         /* room for the longest stub (67), 8-aligned */
-#define CAVE_STUBS       6          /* the five pad calls a game may import, +1 */
+#define CAVE_STUB_AREA   0x400      /* the low end of the page is for stubs */
+#define CAVE_STUBS       8          /* the five pad calls a game may import, +more */
 #define CAVE_MB_BASE     0x800
 #define CAVE_MB_BYTES    0x100
 #define CAVE_MBS         6
@@ -191,6 +191,7 @@ static int  g_used_n;
 typedef struct {
     pid_t pid;
     long  page;
+    long  cursor;               /* next free offset for a stub */
     int   stubs;
     int   mbs;
 } cave_t;
@@ -464,7 +465,9 @@ static long find_cave_page(pid_t pid, long at)
             if (i < g_used_n) continue;
             prot = kernel_get_vmem_protection(pid, p, 1);
             if (prot < 0 || !(prot & PROT_WRITE) || (prot & PROT_EXEC)) continue;
-            if (!region_is_zero(pid, p, CAVE_STUB_BYTES)) continue;
+            /* Only the first stub's worth of room is required here; each further
+             * stub looks for its own zero run as it is placed. */
+            if (!region_is_zero(pid, p, 64)) continue;
             if (!region_is_zero(pid, p + CAVE_MB_BASE, CAVE_MB_BYTES)) continue;
             log_line("vib:   cave page %#lx (next to the GOT)", p);
             if (g_used_n < 16) g_used[g_used_n++] = p;
@@ -474,11 +477,15 @@ static long find_cave_page(pid_t pid, long at)
     return 0;
 }
 
-/* Where this process's next stub and mailbox go. 0 when the page is full. */
-static int cave_alloc(pid_t pid, long at, long *stub, long *mailbox)
+/* Where this process's next stub, `need` bytes long, and mailbox go. 0 when the
+ * page has no room left. Stubs are packed into the next zero run rather than
+ * given fixed slots: a page whose zeroes end 100 bytes in still takes a stub,
+ * and stopping at the first non-zero byte used to leave the pad with no
+ * vibration in games whose spare page is only partly zero. */
+static int cave_alloc(pid_t pid, long at, int need, long *stub, long *mailbox)
 {
     int i, n = -1;
-    long cand_stub, cand_mb;
+    long off;
 
     for (i = 0; i < g_cave_n; i++) if (g_cave[i].pid == pid) { n = i; break; }
     if (n < 0) {
@@ -488,19 +495,24 @@ static int cave_alloc(pid_t pid, long at, long *stub, long *mailbox)
         n = g_cave_n++;
         g_cave[n].pid = pid;
         g_cave[n].page = page;
+        g_cave[n].cursor = 0;
         g_cave[n].stubs = 0;
         g_cave[n].mbs = 0;
     }
     if (g_cave[n].stubs >= CAVE_STUBS || g_cave[n].mbs >= CAVE_MBS) return 0;
-    cand_stub = g_cave[n].page + g_cave[n].stubs * CAVE_STUB_BYTES;
-    cand_mb = g_cave[n].page + CAVE_MB_BASE + g_cave[n].mbs * CAVE_MB_BYTES;
-    if (!region_is_zero(pid, cand_stub, CAVE_STUB_BYTES)) return 0;
-    if (!region_is_zero(pid, cand_mb, CAVE_MB_BYTES)) return 0;
-    *stub = cand_stub;
-    *mailbox = cand_mb;
-    g_cave[n].stubs++;
-    g_cave[n].mbs++;
-    return 1;
+    if (!region_is_zero(pid, g_cave[n].page + CAVE_MB_BASE + g_cave[n].mbs * CAVE_MB_BYTES,
+                        CAVE_MB_BYTES))
+        return 0;
+    for (off = g_cave[n].cursor; off + need <= CAVE_STUB_AREA; off += 8) {
+        if (!region_is_zero(pid, g_cave[n].page + off, need)) continue;
+        *stub = g_cave[n].page + off;
+        *mailbox = g_cave[n].page + CAVE_MB_BASE + g_cave[n].mbs * CAVE_MB_BYTES;
+        g_cave[n].cursor = off + need;
+        g_cave[n].stubs++;
+        g_cave[n].mbs++;
+        return 1;
+    }
+    return 0;
 }
 
 /* Offsets inside the kernel's module object and its dynamic section. The
@@ -652,7 +664,7 @@ static int scan_relocs_nid(pid_t pid, long mapbase, long dynsec)
             long stub = 0, mailbox = 0;
             int ok = 0;
 
-            if (!cave_alloc(pid, slot, &stub, &mailbox)) {
+            if (!cave_alloc(pid, slot, kind == 1 ? 72 : 64, &stub, &mailbox)) {
                 log_line("vib:   no room in the cave page for %s (slot %#lx)",
                          fname, slot);
             } else if (kind == 0) {

@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.1.4
+
+- **Virtual devices left behind by earlier runs are removed at start-up.** The console
+  only has a handful of virtual device slots, and leftovers hold them: after enough
+  reloads a new pad could not be created at all, which looks exactly like "the controller
+  connected but nothing happens". Every id this console hands out reads as `0x?030d`, so
+  start-up sweeps that space, reports what answers (`vpad: %#x still answers`) and
+  removes it (`keep_stale` in `/data/anypad` leaves them alone). A probe that finds
+  nothing now lists the ids that *do* answer, so a second pad that cannot be created is
+  visible instead of silent.
+- **Stubs are packed into zero runs instead of fixed 96-byte slots.** A spare page whose
+  zeroes end a hundred bytes in used to take one stub and refuse the rest, which left a
+  game with `no room in the cave page for scePadSetVibration` - no vibration in that game
+  and nothing else wrong.
+
 ## 2.1.3
 
 - **The virtual pad is now created without the kernel log.** A virtual pad's device id

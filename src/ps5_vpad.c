@@ -283,6 +283,38 @@ static int32_t probe_new_device(void)
     return -1;
 }
 
+/* Virtual devices left behind by earlier runs. The console only has a few
+ * virtual device slots, and a full set means a new pad cannot be created at
+ * all - which looks exactly like "the controller connected but nothing
+ * happens". Nothing but this payload creates virtual DualSense devices on the
+ * console, so whatever answers here before we have created anything is a
+ * leftover and is removed. /data/anypad/keep_stale leaves them alone. */
+static void sweep_stale_devices(void)
+{
+    ScePadData d;
+    int i, found = 0, freed = 0;
+
+    probe_frame(&d);
+    for (i = 0; i < VPAD_PROBE_TOP; i++) {
+        int32_t id = (int32_t)((i << 16) | 0x030D);
+
+        if (scePadVirtualDeviceInsertData(id, &d) != 0) continue;
+        found++;
+        if (access("/data/anypad/keep_stale", F_OK) == 0) {
+            log_line("vpad: %#x still answers; left alone (keep_stale)", (unsigned)id);
+            continue;
+        }
+        if (scePadVirtualDeviceDeleteDevice(id) == 0) {
+            freed++;
+            log_line("vpad: removed a virtual device left by an earlier run: %#x",
+                     (unsigned)id);
+        } else {
+            log_line("vpad: %#x answers but would not be removed", (unsigned)id);
+        }
+    }
+    log_line("vpad: %d leftover virtual device(s), %d removed", found, freed);
+}
+
 static void log_source_close(void)
 {
     if (g_log_fd >= 0) close(g_log_fd);
@@ -542,6 +574,7 @@ int vpad_init(void)
         log_line("vpad: scePadSetProcessPrivilege answered %#x, carrying on", (unsigned)r);
     g_user = main_user();
     log_line("vpad: main user %#x", (unsigned)g_user);
+    sweep_stale_devices();
     g_ready = 1;
     return 1;
 }
@@ -651,8 +684,17 @@ static void start_identification(int slot)
             generation_bump();
             return;
         }
-        log_line("slot %d: the device did not answer the probe; retrying in %d ms",
-                 slot, VPAD_LOG_RETRY_MS);
+        {
+            int32_t live[VPAD_PROBE_SEEN];
+            int n = 0, k;
+
+            probe_collect(live, &n);
+            log_line("slot %d: the device did not answer the probe; %d id(s) do:",
+                     slot, n);
+            for (k = 0; k < n; k++)
+                log_line("slot %d:   %#x answers", slot, (unsigned)live[k]);
+        }
+        log_line("slot %d: retrying in %d ms", slot, VPAD_LOG_RETRY_MS);
         g_slot[slot].retry_at = now_ms() + VPAD_LOG_RETRY_MS;
         return;                         /* stays queued; a later probe may find it */
     }
