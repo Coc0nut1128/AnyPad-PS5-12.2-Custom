@@ -71,7 +71,11 @@
 #define T_INTR_AFTER     500    /* interrupt channel after control */
 /* How often a pad is asked, while connected, to keep using its full report. */
 #define VPAD_REWAKE_MS 4000     /* a pad that has to be reminded with a subcommand */
-#define VPAD_KEEPALIVE_MS 1000  /* a pad that only needs to hear from us */
+/* A real Switch console writes rumble data to its pad continuously, and this pad
+ * behaves as if it were waiting for that: left alone it hands over its reports in
+ * bursts and stops in between, and a faster stream of output reports was measured
+ * to make it report more, not less. */
+#define VPAD_KEEPALIVE_MS 16
 
 #define T_CONN_TIMEOUT 20000    /* paging a pad */
 

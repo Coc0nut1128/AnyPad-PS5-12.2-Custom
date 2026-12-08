@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.1.27
+
+- **The pad is written to at 60 Hz, the way the console it was made for does.** Removing
+  every outgoing packet settled what the pauses are not: with `0 ack` in every window the
+  pad still stopped for 580 to 750 ms at a time, so it is not our packet that interrupts
+  it - if anything the opposite. Counting the frames against how often the host writes
+  says the same: 17 to 48 per five seconds with four subcommands every two seconds, 74 to
+  162 with one per second, and **68 to 94 with nothing at all**. A real Switch writes
+  rumble data to its pad continuously, and this pad behaves as if it were waiting for
+  that, so a nine-byte rumble report goes out every 16 ms.
+
 ## 2.1.26
 
 - **Nothing is written to a controller that is behaving.** 2.1.25's count settled the
