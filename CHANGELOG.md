@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.1.17
+
+- **The pad's full report is kept alive instead of being revived.** A log showed the
+  pattern exactly: forty-odd frames in one five-second window, nothing in the next, our
+  wake-up restoring the full report, and the pad dropping back about five seconds later -
+  over and over. These controllers want to hear from the host, so the wake-up sequence is
+  now repeated every two seconds while the link is up, not only once the pad has already
+  gone quiet. It costs four small subcommands every two seconds.
+
 ## 2.1.16
 
 - **A controller that goes quiet is asked for its full report again.** The loop was

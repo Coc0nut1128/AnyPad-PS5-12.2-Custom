@@ -69,6 +69,9 @@
 #define T_SELF_ENCRYPT  1500    /* ... and start encryption itself */
 #define T_SELF_CHANNELS 1200    /* ... and open its own HID channels */
 #define T_INTR_AFTER     500    /* interrupt channel after control */
+/* How often a pad is asked, while connected, to keep using its full report. */
+#define VPAD_REWAKE_MS 2000
+
 #define T_CONN_TIMEOUT 20000    /* paging a pad */
 #define T_SETUP_TIMEOUT 30000   /* connection to ready */
 #define T_CHAN_CONNECT  2500
@@ -184,6 +187,8 @@ typedef struct {
     int      last_rep_len;
     unsigned parsed_reports;
     long     t_stat;
+    long     t_wake;            /* last time the pad was asked for its full report */
+    unsigned rewakes;
     long t_create, t_conn;
 
     int auth_sent, auth_ok, enc_sent, enc_on;
