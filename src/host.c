@@ -764,6 +764,8 @@ void link_input(host_t *h, link_t *l, const unsigned char *rep, int len)
 
     if (!l->prof || len < 1) return;
     l->raw_reports++;
+    if (rep[0] == 0x30) l->f_full++;
+    else if (rep[0] == 0x3F) l->f_simple++;
     if (rep[0] == 0x30 || rep[0] == 0x3F) {
         if (!l->in_frames) {
             l->seq_first = rep[1];
@@ -834,6 +836,23 @@ void link_ready(host_t *h, link_t *l)
 
 static long keepalive_ms(void);
 
+/* A pad may be left in the report it starts with: /data/anypad/switch_simple
+ * exists means never ask it for the full one. A clone that is perfectly smooth
+ * on a PC, where nothing asks it to change reports, stutters badly here, and
+ * this is the switch to tell that apart from everything else. */
+static int may_ask_for_full_report(void)
+{
+    static int cached = -1;
+
+    if (cached < 0) {
+        FILE *f = fopen("/data/anypad/switch_simple", "r");
+
+        cached = f ? 0 : 1;
+        if (f) fclose(f);
+    }
+    return cached;
+}
+
 /* Sends the pad's wake-up sequence one report at a time, and repeats it
  * while the pad has not switched to its full report. */
 void init_tick(host_t *h, link_t *l, long now)
@@ -846,7 +865,7 @@ void init_tick(host_t *h, link_t *l, long now)
      * which is exactly the "goes quiet, comes back when asked" cycle a console
      * log showed. The wake-up sequence is therefore repeated while the link is
      * up, not only once it has already gone quiet. */
-    if (l->ready && l->prof->keepalive_report &&
+    if (l->ready && l->prof->keepalive_report && may_ask_for_full_report() &&
         now - l->t_wake >= keepalive_ms()) {
         unsigned char kb[128];
         int kn;
@@ -869,17 +888,17 @@ void init_tick(host_t *h, link_t *l, long now)
         /* The pad's counter ticks every 5 ms and it reports every 15 ms, so a
          * reading of about 3 ticks per frame means every frame came through;
          * anything larger is the share of them we are losing. */
-        log_line("pad %s: %u input frame(s) (%u ack), %u on time, %d tick(s) "
-                 "per frame, longest silence %ld ms, in %ld ms",
-                 addr_str(l->addr), l->in_frames, l->ack_frames, l->ontime,
-                 l->in_frames ? l->seq_advance / (int)l->in_frames : 0,
+        log_line("pad %s: %u input frame(s) (%u full, %u simple, %u ack), %u on "
+                 "time, longest silence %ld ms, in %ld ms", addr_str(l->addr),
+                 l->in_frames, l->f_full, l->f_simple, l->ack_frames, l->ontime,
                  l->max_gap, now - l->t_stat);
 
         /* A pad that has gone quiet is asked for its report mode again: these
          * controllers are known to drop back to their change-only simple report,
          * which looks exactly like lag, and re-sending the subcommand brings the
          * full one back. */
-        if (l->raw_reports < 5 && l->prof->init_report && l->init_done) {
+        if (l->raw_reports < 5 && l->prof->init_report && l->init_done &&
+            may_ask_for_full_report()) {
             log_line("pad %s: it went quiet; asking for its full report again",
                      addr_str(l->addr));
             l->init_done = 0;
@@ -894,6 +913,8 @@ void init_tick(host_t *h, link_t *l, long now)
         l->ack_frames = 0;
         l->seq_advance = 0;
         l->ontime = 0;
+        l->f_full = 0;
+        l->f_simple = 0;
         l->seq_last = 0;
         l->max_gap = 0;
         l->last_rep = 0;
@@ -914,6 +935,10 @@ void init_tick(host_t *h, link_t *l, long now)
     }
 
     if (l->init_done || !l->prof->init_report) return;
+    if (!may_ask_for_full_report()) {           /* leave it in its own report */
+        l->init_done = 1;
+        return;
+    }
     if (!l->init_done && l->init_step == 0 && l->rewakes == 0) l->init_max_step = 0;
 
     if (l->init_step < 0) {                     /* between rounds */

@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.1.31
+
+- **A switch to leave a pad in the report it starts with: `/data/anypad/switch_simple`.**
+  The Xbox (LE) path is measured healthy and the Switch Pro is the one that stutters, and
+  that pad is smooth on a PC, where nothing ever asks it to change reports. Here it is
+  pushed into the full 49-byte report with IMU data, which is the one thing a PC never
+  does, so this file now keeps it in its own simple report instead. Without the file
+  nothing changes.
+- The five-second line says which kind of report arrived, so the two runs can be compared:
+  `… 87 input frame(s) (87 full, 0 simple, 5 ack) …` against `… (0 full, 87 simple, 0 ack) …`.
+
 ## 2.1.30
 
 - **Writing to the pad once a second is the default again**, because the measurements say

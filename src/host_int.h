@@ -201,6 +201,7 @@ typedef struct {
     unsigned ack_frames;        /* 0x21: answers to our subcommands */
     int      seq_first, seq_last, seq_advance;
     unsigned ontime;            /* frames that followed the previous one on schedule */
+    unsigned f_full, f_simple;  /* reports of the full and the change-only kind */
     long     t_last_in;         /* when the last 0x30 arrived */
     long     max_gap;           /* longest silence between two of them */
     long     t_wake;            /* last time the pad was asked for its full report */
