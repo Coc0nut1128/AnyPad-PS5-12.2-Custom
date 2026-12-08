@@ -445,9 +445,7 @@ void le_poll(host_t *h, long now)
     }
     for (i = 0; i < HOST_MAX_PADS; i++)
         if (h->links[i].used && h->links[i].le && !h->links[i].connected) want = 0;
-    /* The Classic inquiry has the radio during its phase: the chip refuses to do
-     * both at once (see scan_phase_tick in host.c). */
-    if (h->scan_phase > 0) want = 0;
+
 
     /* Sent again now and then: its reply may have gone astray. */
     if (want != h->le_scanning || (want && now - h->t_scan > T_SCAN_REFRESH)) {

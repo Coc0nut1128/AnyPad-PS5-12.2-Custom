@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.1.8
+
+- **Fixed: no Bluetooth device could be found at all, not even a television that had
+  always shown up.** 2.1.6 and 2.1.7 tried to "share" the radio by turning the LE scan on
+  and off around each Classic inquiry. That toggling is what made the chip refuse the
+  inquiry, and a log of 2.1.7 shows five `inquiry: started` and **no** `inquiry: finished`
+  and no result at all - the inquiry was accepted and did nothing. A log from 2.1.4 shows
+  the LE scan and the inquiry running together perfectly well, so the phases are gone:
+  the inquiry is simply kept running through the pairing window, with a two second backoff
+  and one log line if the chip ever refuses it.
+
 ## 2.1.7
 
 - **Fixed: the Classic inquiry never ran to completion, so nothing was ever found.**
