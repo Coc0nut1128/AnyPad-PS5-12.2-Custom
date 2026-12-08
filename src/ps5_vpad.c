@@ -102,6 +102,8 @@ int sceKernelSendNotificationRequest(int, notify_request *, size_t, int);
 /* ---- state ------------------------------------------------------------------ */
 
 #define VP_KEEPALIVE_MS   50    /* refeed a still pad at this rate, see ps_tick */
+#define VPAD_LOG_RETRY_MS 3000  /* the console's kernel log is single-reader */
+#define VPAD_WARN_EVERY   30000 /* repeat the warning this often */
 #define T_IDENTIFY      3000    /* AddDevice to its DEVICE_ADDED line */
 #define T_AMBIGUITY      300    /* after a match, watch for a second one */
 #define LINE_MAX_LEN    1024
@@ -118,6 +120,9 @@ typedef struct {
     int ps_active;              /* a frame with PS went out and the release is still to be sent */
     int      has_last;          /* `last` holds a frame the pad really sent */
     long     last_send;         /* ms; when it was fed, however that happened */
+    long     retry_at;          /* do not try to identify before this */
+    int      warned;            /* the user has been told about the wait */
+    long     warn_at;           /* when it was last written to the log */
 } vslot;
 
 static mbus_bind_fn g_bind;
@@ -181,11 +186,12 @@ void notify(const char *fmt, ...)
  *     nothing taken from it is lost;
  *   - if neither answers with the expected lines, nothing is bound. */
 
-static int log_source_open(void)
+static int log_source_open(int why[2])
 {
     struct sockaddr_in sin;
     int fd = socket(AF_INET, SOCK_STREAM, 0);
 
+    why[0] = why[1] = 0;
     if (fd >= 0) {
         memset(&sin, 0, sizeof sin);
         sin.sin_family = AF_INET;
@@ -196,14 +202,17 @@ static int log_source_open(void)
             g_log_is_dev = 0;
             return fd;
         }
+        why[0] = errno;
         close(fd);
+    } else {
+        why[0] = errno;
     }
     fd = open("/dev/klog", O_RDONLY | O_NONBLOCK);
     if (fd >= 0) {
         g_log_is_dev = 1;
         return fd;
     }
-    log_line("vpad: no kernel log (no server on 3232, /dev/klog errno %d)", errno);
+    why[1] = errno;
     return -1;
 }
 
@@ -477,10 +486,35 @@ static void start_identification(int slot)
         g_slot[slot].st = VP_FAILED;
         return;
     }
-    g_log_fd = log_source_open();
-    if (g_log_fd < 0) {
-        g_slot[slot].st = VP_FAILED;
-        return;
+    {
+        int why[2];
+
+        g_log_fd = log_source_open(why);
+        if (g_log_fd < 0) {
+            /* The device id of a virtual pad is only announced in the console's
+             * kernel log, and that is single-reader: another payload, or a log
+             * viewer, may be holding it. Try again shortly rather than failing
+             * the slot for good. */
+            long now = now_ms();
+
+            g_slot[slot].retry_at = now + VPAD_LOG_RETRY_MS;
+            if (!g_slot[slot].warned) {
+                g_slot[slot].warned = 1;
+                g_slot[slot].warn_at = now;
+                log_line("slot %d: cannot create the virtual pad: no kernel log "
+                         "(port 3232 errno %d, /dev/klog errno %d)",
+                         slot, why[0], why[1]);
+                notify("AnyPad PS5: cannot create the virtual pad / 无法创建虚拟手柄\n"
+                       "The console's log is busy / 内核日志被占用 (errno %d)\n"
+                       "Close log viewers; retrying / 正在重试", why[1]);
+            } else if (now - g_slot[slot].warn_at >= VPAD_WARN_EVERY) {
+                g_slot[slot].warn_at = now;
+                log_line("slot %d: still no kernel log (port 3232 errno %d, "
+                         "/dev/klog errno %d)", slot, why[0], why[1]);
+            }
+            return;                     /* stays queued, tried again later */
+        }
+        g_slot[slot].warned = 0;
     }
     log_source_read();                  /* what came before is not ours */
     g_matches = 0;
@@ -552,7 +586,7 @@ void vpad_poll(long now)
     }
 
     for (i = 0; i < HOST_MAX_PADS; i++) {
-        if (g_slot[i].st == VP_QUEUED && g_pending < 0) {
+        if (g_slot[i].st == VP_QUEUED && g_pending < 0 && now >= g_slot[i].retry_at) {
             start_identification(i);
             return;
         }

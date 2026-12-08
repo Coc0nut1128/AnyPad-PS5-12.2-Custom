@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.1.1
+
+- **A busy kernel log no longer leaves the pad unusable without a word.** A virtual
+  pad's device id is only announced in the console's kernel log, and that log is
+  single-reader: another payload, or a log viewer, can be holding it. When that happened,
+  identification failed once and for good - the controller connected, the web page listed
+  it, and the console never showed the account dialog because no virtual pad was ever
+  created. The slot is now retried every 3 seconds instead of failing, both sources are
+  named in the log with their own `errno` (`port 3232 errno …`, `/dev/klog errno …`), and
+  the console says so once, with a line repeated every 30 seconds while it waits. Loading
+  AnyPad first at start-up is no longer a requirement.
+
 ## 2.1.0
 
 **Vibration now reaches the pad the game meant to rumble.** Until 2.0.0 a game's motor
