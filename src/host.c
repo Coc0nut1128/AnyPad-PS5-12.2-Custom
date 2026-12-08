@@ -1452,6 +1452,11 @@ static long keepalive_ms(void)
         fclose(f);
         if (v < 0) v = 0;
         if (v > 1000) v = 1000;
+        /* Writing faster than this was measured to end badly: at 16 ms the pad
+         * answered forty-three times in five seconds, stopped reporting and then
+         * switched itself off. It can only be made slower than the default, not
+         * faster. */
+        if (v > 0 && v < VPAD_KEEPALIVE_MS) v = VPAD_KEEPALIVE_MS;
     }
     cached = v ? v : -1;                /* 0 is a valid setting, remember it */
     return v;

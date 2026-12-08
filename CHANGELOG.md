@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.1.29
+
+- **2.1.27's 60 Hz writes switch the pad off, and the setting can no longer be made that
+  fast.** The log of a session with it shows the pad answering **forty-three times in five
+  seconds**, then going silent, then `never switched to its full report` - and the
+  controller turned itself off at the account screen. `keepalive_ms` may now only make the
+  writes slower than the 100 ms default, never faster, so the harmful setting cannot be
+  reached again (0 still means never).
+
 ## 2.1.28
 
 - **How often to write to a pad is now a setting**, `/data/anypad/keepalive_ms` (0: never,
