@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.30
+
+- **Writing to the pad once a second is the default again**, because the measurements say
+  each write costs frames: none at all gave 68 to 94 frames per five seconds, one a second
+  gave **74 to 162**, ten a second gave 51 to 81, and sixty a second ended with the pad
+  switching itself off. The setting can still be made slower, never faster than 200 ms.
+
 ## 2.1.29
 
 - **2.1.27's 60 Hz writes switch the pad off, and the setting can no longer be made that

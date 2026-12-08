@@ -75,7 +75,10 @@
  * behaves as if it were waiting for that: left alone it hands over its reports in
  * bursts and stops in between, and a faster stream of output reports was measured
  * to make it report more, not less. */
-#define VPAD_KEEPALIVE_MS 100
+/* Measured against frames per five seconds: none 68-94, one a second 74-162,
+ * ten a second 51-81, sixty a second ends with the pad switching itself off.
+ * Every write costs frames, so one a second is the default. */
+#define VPAD_KEEPALIVE_MS 1000
 
 #define T_CONN_TIMEOUT 20000    /* paging a pad */
 
