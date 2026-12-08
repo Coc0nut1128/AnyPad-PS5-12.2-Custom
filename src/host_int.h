@@ -73,6 +73,8 @@
 #define VPAD_REWAKE_MS 2000
 
 #define T_CONN_TIMEOUT 20000    /* paging a pad */
+
+#define OP_WRITE_LINK_POLICY 0x080D     /* OGF 0x02, OCF 0x0D */
 #define T_SETUP_TIMEOUT 30000   /* connection to ready */
 #define T_CHAN_CONNECT  2500
 #define T_CFG_RESEND    1200

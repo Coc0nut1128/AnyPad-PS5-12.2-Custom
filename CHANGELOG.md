@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.1.19
+
+- **Fixed: input arrived in bursts about a second apart, which at the console is input
+  landing late and all at once.** Measured: `32 input frames, longest silence 925 ms`,
+  then `21 frames, 1220 ms`, `30 frames, 1589 ms`, `65 frames, 1335 ms`. A Classic link
+  that drops into **sniff** does exactly that - the pad sleeps between sniff slots and
+  hands over a batch when it wakes. Nothing ever set the link policy, so the chip's own
+  default applied. Every Classic connection now asks for an active link (no sniff, no
+  hold, no role switch) with `HCI_Write_Link_Policy_Settings` and says so in the log
+  (`link policy set to active`).
+
 ## 2.1.18
 
 - **The input rate is now counted on its own, with the longest silence in each window.**

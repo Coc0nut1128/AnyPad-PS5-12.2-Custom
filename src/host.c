@@ -1103,6 +1103,20 @@ static void on_event(host_t *h, const unsigned char *ev, int len)
         l->handle = le16(ev + 3) & 0x0FFF;
         l->t_conn = now_ms();
         log_line("pad %s: connected, handle %#05x", addr_str(l->addr), l->handle);
+        /* No sniff, no hold, no role switch. Left to the chip's own policy, a
+         * Classic link drops into sniff and the pad then wakes once a second to
+         * hand over a batch of reports: a console log showed exactly that, frames
+         * arriving in bursts with about a second of silence between them, which
+         * at the console is input that lands late and all at once. A HID host
+         * keeps the link active, and so does this now. */
+        {
+            unsigned char lp[4];
+
+            put16(lp, l->handle);
+            put16(lp + 2, 0x0000);
+            send_cmd(h, OP_WRITE_LINK_POLICY, lp, 4);
+            log_line("pad %s: link policy set to active", addr_str(l->addr));
+        }
         break;
 
     case 0x05:  /* Disconnection Complete: status, handle, reason */
