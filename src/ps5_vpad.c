@@ -438,6 +438,30 @@ int vpad_init(void)
         log_line("vpad: libSceMbus not available, refusing to touch libScePad");
         return 0;
     }
+    /* A virtual pad's device id is only announced in the kernel log, and that
+     * log has a single reader: when another payload holds it, nothing can be
+     * identified. The way out would be to hear about the device from MBus
+     * itself, so every export that could do that is looked for and reported. */
+    {
+        static const char *const names[] = {
+            "sceMbusRegisterCallback", "sceMbusUnregisterCallback",
+            "sceMbusSetEventCallback", "sceMbusGetDeviceList",
+            "sceMbusGetDeviceInfo", "sceMbusGetDeviceStatus",
+            "sceMbusGetPadDeviceList", "sceMbusInitialize",
+        };
+        size_t k;
+        int found = 0;
+
+        for (k = 0; k < sizeof names / sizeof names[0]; k++) {
+            void *sym = dlsym(lib, names[k]);
+
+            if (!sym) continue;
+            found++;
+            log_line("vpad: libSceMbus has %s at %p", names[k], sym);
+        }
+        if (!found)
+            log_line("vpad: libSceMbus has none of the device-event exports looked for");
+    }
     /* scePadInit first. scePadSetProcessPrivilege before it answers
      * 0x80920005, "not initialised" (found on the first run on a console,
      * firmware 10.01). The
