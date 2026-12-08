@@ -1,4 +1,4 @@
-# AnyPad PS5 — 开发交接（2.1.6）
+# AnyPad PS5 — 开发交接（2.1.7）
 
 这份文档给“下一个对话 / 下一个维护者”用：先读完它，再读 `src/vib.c`、`src/vibhook.c`、`src/ps5_vpad.c`。
 文末“排查记录”尤其重要 —— 那里列着**已经被排除的假设**，别再走一遍。
@@ -11,7 +11,7 @@
 - 测试机：PS5 **13.60** + **kstuff-ng v1.01**；手柄：AnyPad 接的一只 LE Xbox 手柄 + 原生 DualSense
 - 加载：Payload Manager，ELF 放 U 盘根目录
 
-## 当前能力（2.1.6）
+## 当前能力（2.1.7）
 
 - **经典马达震动 + handle → 虚拟手柄映射**：游戏调 `scePadSetVibration` 时，把值转发给**它真正想震的那只**手柄。
   一只 AnyPad 手柄 + 原生 DualSense，各自震动、互不干扰（已上机验证，映射判定到最高级）。
@@ -93,7 +93,11 @@
 **一颗射频不能同时做 LE 扫描和经典 inquiry**：芯片回 `0x0c`（Command Disallowed）。
 旧代码把这个状态当作"inquiry 没跑"然后立刻重发，**每 4 毫秒一次** —— 实测一份日志刷了
 两万行，inquiry 永远没真正启动，于是 **Classic 手柄（Switch Pro 等）根本搜不到、配不上**。
-2.1.6 起两者**轮流占用**（各 6 秒，`scan_phase_tick()`），被拒的 inquiry 等 2 秒并只记一次。
+2.1.6 起两者**轮流占用**（`scan_phase_tick()`），被拒的 inquiry 等 2 秒并只记一次。
+**2.1.7 修正**：不能在中途取消 inquiry —— 取消命令本身也会被拒（`0x0c`），芯片和我们的状态就
+对不上了，结果一个 Inquiry Result 都收不到（实测 27 次 `started`、0 次 `finished`）。
+现在 **inquiry 一次跑完**（10.24 秒），靠 `Inquiry Complete` 事件把射频交回 LE 扫描，
+外加 15 秒兜底。
 新增 `host_t.scan_phase` / `scan_next` / `inq_retry_at`。
 
 **Classic 手柄"密钥对不上"会永久连不上**：手柄主动发 Connection Request、我们接受，但之后

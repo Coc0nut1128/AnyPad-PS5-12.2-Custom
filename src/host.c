@@ -982,6 +982,10 @@ static void on_event(host_t *h, const unsigned char *ev, int len)
     case 0x01:  /* Inquiry Complete */
         log_line("inquiry: finished (status %#04x)", len > 2 ? ev[2] : 0xFF);
         h->inquiring = 0;
+        if (h->scan_phase == 1) {               /* hand the radio back to LE */
+            h->scan_phase = 0;
+            h->scan_next = now_ms() + SCAN_LE_MS;
+        }
         break;
 
     case 0x02:  /* Inquiry Result: addr, scan mode, 2 reserved, class, clock */
@@ -1326,22 +1330,38 @@ static void start_inquiry(host_t *h)
  * twenty thousand of those lines and no Classic controller could ever be found,
  * which is what made a Switch Pro impossible to pair. The two scans now take
  * turns while the window is open. */
-#define SCAN_PHASE_MS 6000
-
 static void scan_phase_tick(host_t *h, long now)
 {
     if (now >= h->pair_until) {
+        if (h->inquiring) {
+            send_cmd(h, OP_INQUIRY_CANCEL, NULL, 0);
+            h->inquiring = 0;
+        }
         h->scan_phase = -1;
         return;
     }
     if (h->scan_phase < 0) {                    /* first look: LE goes first */
         h->scan_phase = 0;
-        h->scan_next = now + SCAN_PHASE_MS;
+        h->scan_next = now + SCAN_LE_MS;
         return;
     }
     if (now < h->scan_next) return;
-    h->scan_next = now + SCAN_PHASE_MS;
-    h->scan_phase = h->scan_phase ? 0 : 1;
+
+    if (h->scan_phase == 0) {
+        /* An inquiry is not cancelled halfway: the cancellation itself is
+         * refused while the radio is busy, which leaves the chip and our idea of
+         * it disagreeing, and no result is ever delivered. It runs to its own
+         * completion and the LE phase resumes then. */
+        h->scan_phase = 1;
+        h->scan_next = now + SCAN_INQ_TIMEOUT;
+    } else {
+        if (h->inquiring) {
+            send_cmd(h, OP_INQUIRY_CANCEL, NULL, 0);
+            h->inquiring = 0;
+        }
+        h->scan_phase = 0;
+        h->scan_next = now + SCAN_LE_MS;
+    }
 }
 
 void host_poll(host_t *h, int timeout_ms)
@@ -1379,13 +1399,8 @@ void host_poll(host_t *h, int timeout_ms)
 
     /* Keep searching through the pairing window, one pad at a time, taking
      * turns with the LE scan (see scan_phase_tick). */
-    if (h->scan_phase == 1 && now < h->pair_until && !h->inquiring && !linking &&
-        now >= h->inq_retry_at)
+    if (h->scan_phase == 1 && !h->inquiring && !linking && now >= h->inq_retry_at)
         start_inquiry(h);
-    if ((now >= h->pair_until || h->scan_phase != 1) && h->inquiring) {
-        send_cmd(h, OP_INQUIRY_CANCEL, NULL, 0);
-        h->inquiring = 0;
-    }
 }
 
 int host_pair(host_t *h, int seconds)

@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.1.7
+
+- **Fixed: the Classic inquiry never ran to completion, so nothing was ever found.**
+  2.1.6 made the LE scan and the inquiry take turns, but it cancelled the inquiry halfway
+  through; the cancellation is itself refused while the radio is busy, which left the chip
+  and the driver disagreeing and no inquiry result was delivered. A console log held 27
+  `inquiry: started` and **not one** `inquiry: finished`. An inquiry now runs to its own
+  completion (10.24 s) and hands the radio back on the Inquiry Complete event, with a 15 s
+  safety timeout; nothing cancels it mid-flight. That is what a Classic controller needs in
+  order to be discovered at all.
+
 ## 2.1.6
 
 - **Fixed: no Classic controller could be found, and the log filled with `0x0c`.** A

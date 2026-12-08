@@ -69,6 +69,10 @@
 #define T_SELF_ENCRYPT  1500    /* ... and start encryption itself */
 #define T_SELF_CHANNELS 1200    /* ... and open its own HID channels */
 #define T_INTR_AFTER     500    /* interrupt channel after control */
+/* One radio: the LE scan and the Classic inquiry take turns (see host.c). */
+#define SCAN_LE_MS        6000      /* how long LE scanning has the radio */
+#define SCAN_INQ_TIMEOUT  15000     /* an inquiry is 10.24 s; give it room */
+
 #define T_CONN_TIMEOUT 20000    /* paging a pad */
 #define T_SETUP_TIMEOUT 30000   /* connection to ready */
 #define T_CHAN_CONNECT  2500
