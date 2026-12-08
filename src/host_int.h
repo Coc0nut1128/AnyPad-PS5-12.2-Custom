@@ -192,6 +192,7 @@ typedef struct {
     long     t_stat;
     unsigned in_frames;         /* 0x30 reports: the pad's own state */
     unsigned ack_frames;        /* 0x21: answers to our subcommands */
+    int      seq_first, seq_last, seq_advance;
     long     t_last_in;         /* when the last 0x30 arrived */
     long     max_gap;           /* longest silence between two of them */
     long     t_wake;            /* last time the pad was asked for its full report */

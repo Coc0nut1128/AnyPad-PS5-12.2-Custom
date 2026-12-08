@@ -40,6 +40,8 @@ typedef struct {
 
     uint8_t  has_battery;
     uint8_t  battery_pct, charging;
+
+    uint8_t  seq;                   /* the pad's own frame counter, when it has one */
 } pad_state;
 
 /* What the console asks of the controller. */

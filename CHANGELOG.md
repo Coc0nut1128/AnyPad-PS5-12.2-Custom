@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.1.23
+
+- **The pad's own frame counter is logged, which separates "the pad is slow" from "we
+  lose its frames".** The Switch Pro numbers its reports; the five-second line now carries
+  how far that number advanced against how many frames were counted here:
+  `pad …: 113 input frame(s) (5 ack), pad counted 113, longest silence 508 ms`. If the two
+  agree the pad is sending that little, and the reminder that pauses it is the thing to
+  tune; if the counter runs ahead, frames are being lost between the chip and us and the
+  USB reads are the place to look.
+- The ACL read rebalance of 2.1.22 did apply (`16 event reads, 44 ACL reads`) and took the
+  rate from about 20 to about 23 frames a second, so the shares were not the main limit.
+
 ## 2.1.22
 
 - **Two thirds of a controller's frames were going to the console's own Bluetooth
