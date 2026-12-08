@@ -763,7 +763,9 @@ void link_input(host_t *h, link_t *l, const unsigned char *rep, int len)
     int r;
 
     if (!l->prof || len < 1) return;
+    l->raw_reports++;
     r = l->prof->parse(l->pctx.bytes, rep, len, &l->st);
+    if (r != PARSE_NONE) l->parsed_reports++;
     if (r == PARSE_FULL && !l->full) {
         l->full = 1;
         log_line("pad %s: now reporting in its full format", addr_str(l->addr));
@@ -813,6 +815,16 @@ void init_tick(host_t *h, link_t *l, long now)
 {
     unsigned char buf[128];
     int n;
+
+    if (l->t_stat == 0) l->t_stat = now;
+    if (now - l->t_stat >= 5000) {
+        log_line("pad %s: %u frame(s) arrived, %u understood, in %ld ms",
+                 addr_str(l->addr), l->raw_reports, l->parsed_reports,
+                 now - l->t_stat);
+        l->raw_reports = 0;
+        l->parsed_reports = 0;
+        l->t_stat = now;
+    }
 
     /* A pad that has not sent a full report yet may still be waiting for the
      * host to speak first. An Xbox pad ignores a single output report written

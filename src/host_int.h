@@ -179,6 +179,9 @@ typedef struct {
     int pairing;            /* we found it in pairing mode */
     int pairing_adv;        /* its advertising said it is discoverable */
     int knock;              /* neutral output reports sent while waiting for input */
+    unsigned raw_reports;   /* frames the pad sent, understood or not */
+    unsigned parsed_reports;
+    long     t_stat;
     long t_create, t_conn;
 
     int auth_sent, auth_ok, enc_sent, enc_on;

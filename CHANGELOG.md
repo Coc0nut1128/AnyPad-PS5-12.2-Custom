@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.1.13
+
+- **Measure whether the controller is silent or its frames are being thrown away.**
+  2.1.12 showed a Switch Pro reporting in its full format while the console received
+  about **one frame per second** instead of the 60 to 125 it should. That leaves two very
+  different causes - the pad is not sending, or we are rejecting what it sends - and no
+  way to tell them apart. Every five seconds the log now carries both numbers:
+  `pad …: 118 frame(s) arrived, 118 understood, in 5000 ms`. A high first number with a
+  low second one is our parser; two low numbers are the link or the pad itself.
+
 ## 2.1.12
 
 - **The report rate of each controller is now measured**, because the input path can only
