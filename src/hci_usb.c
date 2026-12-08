@@ -37,8 +37,8 @@
  * are rare - a connection, a command answer, a disconnection - while ACL data
  * is every frame the pad sends, so the ring is now sixteen events to
  * forty-four ACL reads. */
-#define N_EVENT_RD  16
-#define N_ACL_RD    44
+#define N_EVENT_RD  6
+#define N_ACL_RD    54
 #define ACL_BUF     HCI_PKT_MAX
 
 #define X_ACL_OUT   (N_EVENT_RD + N_ACL_RD)

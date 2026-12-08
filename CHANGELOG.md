@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.1.24
+
+- **The pad sends every frame; we receive a third of them.** Its report carries a counter
+  that ticks every 5 ms, and in its full report the pad sends every 15 ms, so about three
+  ticks per frame means everything arrived. Measured: **9 to 13 ticks per frame**, three
+  windows running - the pad is talking at its full rate and the frames are lost between
+  the chip and us. The line now says so directly: `87 input frame(s) (5 ack), 12 tick(s)
+  per frame`.
+- The pending USB reads are the share of the chip's packets this process wins from the
+  console's own driver, so they are pushed to the limit this build allows: **6 event reads
+  to 54 ACL reads** (it was 16 to 44).
+
 ## 2.1.23
 
 - **The pad's own frame counter is logged, which separates "the pad is slow" from "we

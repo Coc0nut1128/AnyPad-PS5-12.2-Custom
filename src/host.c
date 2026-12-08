@@ -869,9 +869,14 @@ void init_tick(host_t *h, link_t *l, long now)
          * window says how many it really sent: a counter that moves much further
          * than the frames counted here means frames are being lost, not that the
          * pad is slow. */
-        log_line("pad %s: %u input frame(s) (%u ack), pad counted %d, longest "
-                 "silence %ld ms, in %ld ms", addr_str(l->addr), l->in_frames,
-                 l->ack_frames, l->seq_advance, l->max_gap, now - l->t_stat);
+        /* The pad's counter ticks every 5 ms and it reports every 15 ms, so a
+         * reading of about 3 ticks per frame means every frame came through;
+         * anything larger is the share of them we are losing. */
+        log_line("pad %s: %u input frame(s) (%u ack), %d tick(s) per frame, "
+                 "longest silence %ld ms, in %ld ms", addr_str(l->addr),
+                 l->in_frames, l->ack_frames,
+                 l->in_frames ? l->seq_advance / (int)l->in_frames : 0,
+                 l->max_gap, now - l->t_stat);
 
         /* A pad that has gone quiet is asked for its report mode again: these
          * controllers are known to drop back to their change-only simple report,
