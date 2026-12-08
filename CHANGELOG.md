@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.1.25
+
+- **Reverted the event reads to 16**, which is what 2.1.23 had working: with 6 the HCI
+  event stream starved, no command was answered, and nothing connected at all (`main loop
+  was held up for 2036 ms` and then silence).
+- **"We receive a third of its frames" was a guess, and it is now testable.** The pad's
+  counter ticks about every 5 ms; if it really reports every 15 ms, a frame that follows
+  the previous one by up to four ticks arrived on schedule, and one that follows a much
+  longer gap is one whose predecessors were lost. The line now counts them:
+  `85 input frame(s), 12 on time`. Twelve out of eighty-five agrees with losing two thirds
+  of the frames; nearly all of them agreeing means the pad is simply reporting at twenty
+  frames a second and nothing is being lost.
+
 ## 2.1.24
 
 - **The pad sends every frame; we receive a third of them.** Its report carries a counter

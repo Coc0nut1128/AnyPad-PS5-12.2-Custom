@@ -765,8 +765,18 @@ void link_input(host_t *h, link_t *l, const unsigned char *rep, int len)
     if (!l->prof || len < 1) return;
     l->raw_reports++;
     if (rep[0] == 0x30 || rep[0] == 0x3F) {
-        if (!l->in_frames) l->seq_first = rep[1];
-        else l->seq_advance += (uint8_t)(rep[1] - l->seq_last);
+        if (!l->in_frames) {
+            l->seq_first = rep[1];
+        } else {
+            int d = (uint8_t)(rep[1] - l->seq_last);
+
+            l->seq_advance += d;
+            /* At its full rate the pad reports every 15 ms and this counter ticks
+             * every 5 ms, so an on-time frame follows the previous one by about
+             * three ticks. A frame that follows a much longer gap is one whose
+             * predecessors were lost. */
+            if (d <= 4) l->ontime++;
+        }
         l->seq_last = rep[1];
         if (l->t_last_in && now_ms() - l->t_last_in > l->max_gap)
             l->max_gap = now_ms() - l->t_last_in;
@@ -872,9 +882,9 @@ void init_tick(host_t *h, link_t *l, long now)
         /* The pad's counter ticks every 5 ms and it reports every 15 ms, so a
          * reading of about 3 ticks per frame means every frame came through;
          * anything larger is the share of them we are losing. */
-        log_line("pad %s: %u input frame(s) (%u ack), %d tick(s) per frame, "
-                 "longest silence %ld ms, in %ld ms", addr_str(l->addr),
-                 l->in_frames, l->ack_frames,
+        log_line("pad %s: %u input frame(s) (%u ack), %u on time, %d tick(s) "
+                 "per frame, longest silence %ld ms, in %ld ms",
+                 addr_str(l->addr), l->in_frames, l->ack_frames, l->ontime,
                  l->in_frames ? l->seq_advance / (int)l->in_frames : 0,
                  l->max_gap, now - l->t_stat);
 
@@ -896,6 +906,7 @@ void init_tick(host_t *h, link_t *l, long now)
         l->in_frames = 0;
         l->ack_frames = 0;
         l->seq_advance = 0;
+        l->ontime = 0;
         l->seq_last = 0;
         l->max_gap = 0;
         l->last_rep = 0;
