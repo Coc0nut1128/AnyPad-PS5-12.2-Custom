@@ -121,6 +121,7 @@ typedef struct {
     int      has_last;          /* `last` holds a frame the pad really sent */
     long     last_send;         /* ms; when it was fed, however that happened */
     int      added;             /* the device has been created already */
+    int      probes;            /* how often the device id was looked for */
     long     retry_at;          /* do not try to identify before this */
     int      warned;            /* the user has been told about the wait */
     long     warn_at;           /* when it was last written to the log */
@@ -231,6 +232,7 @@ static int log_source_open(int why[2])
 
 #define VPAD_PROBE_TOP 0x40                     /* 0x0..0x3f, as seen in logs */
 #define VPAD_PROBE_SEEN 8
+#define VPAD_PROBE_TRIES 4          /* a failed probe is not worth many rounds */
 
 static int32_t g_seen[VPAD_PROBE_SEEN];
 static int     g_seen_n;
@@ -684,19 +686,27 @@ static void start_identification(int slot)
             generation_bump();
             return;
         }
+        if (g_slot[slot].probes++ < VPAD_PROBE_TRIES) {
+            log_line("slot %d: the device did not answer the probe (%d of %d); "
+                     "trying again in %d ms", slot, g_slot[slot].probes,
+                     VPAD_PROBE_TRIES, VPAD_LOG_RETRY_MS);
+            g_slot[slot].retry_at = now_ms() + VPAD_LOG_RETRY_MS;
+            return;                     /* stays queued; a later probe may find it */
+        }
+        /* Probing costs an InsertData call per id tried, on the same thread that
+         * feeds the pads; after a few rounds it is not worth the stutter. */
         {
             int32_t live[VPAD_PROBE_SEEN];
-            int n = 0, k;
+            int n = 0;
 
             probe_collect(live, &n);
-            log_line("slot %d: the device did not answer the probe; %d id(s) do:",
-                     slot, n);
-            for (k = 0; k < n; k++)
-                log_line("slot %d:   %#x answers", slot, (unsigned)live[k]);
+            log_line("slot %d: no device appeared after %d probes; %d id(s) answer: %#x"
+                     "%s", slot, g_slot[slot].probes, n, n ? (unsigned)live[0] : 0,
+                     n > 1 ? " (and more)" : "");
         }
-        log_line("slot %d: retrying in %d ms", slot, VPAD_LOG_RETRY_MS);
-        g_slot[slot].retry_at = now_ms() + VPAD_LOG_RETRY_MS;
-        return;                         /* stays queued; a later probe may find it */
+        log_line("slot %d: giving up on this controller for now", slot);
+        g_slot[slot].st = VP_FAILED;
+        return;
     }
     g_pending = slot;
     g_t_add = now_ms();

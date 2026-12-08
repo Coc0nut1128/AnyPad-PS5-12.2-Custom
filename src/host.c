@@ -941,7 +941,14 @@ static void on_found(host_t *h, const unsigned char *rec)
 
     if (now_ms() >= h->pair_until) return;
     if (!profile_class_is_gamepad(cod)) {
-        log_line("inquiry: %s class %06x is not a gamepad, ignored", addr_str(rec), (unsigned)cod);
+        /* Every phone and television in range answers, every inquiry. */
+        static long last;
+
+        if (now_ms() - last > 5000) {
+            last = now_ms();
+            log_line("inquiry: %s class %06x is not a gamepad, ignored",
+                     addr_str(rec), (unsigned)cod);
+        }
         return;
     }
     log_line("found gamepad %s (class %06x)", addr_str(rec), (unsigned)cod);

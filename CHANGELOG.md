@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.1.11
+
+- **Fixed: a controller on its own was still unusable, because the LE scan never
+  stopped.** The scan also runs to look for *paired* pads that are not connected, so with
+  the Xbox pad paired and switched off, the LE scan ran for as long as the NS Pro was in
+  use. It was asking for **half the radio** (`0x60`/`0x30`), which starved the Classic
+  pad's link. The window is now five times smaller (160 ms interval, 48 ms window, ~19%),
+  which still finds a pad within a fraction of a second.
+- **The device probe stops after four rounds.** Each round asks up to 64 ids whether they
+  accept a frame, on the same thread that feeds the pads; a pad whose id could not be
+  found was being asked again every three seconds for ever, and that stutter was visible.
+  After four rounds the slot is given up (`no device appeared after N probes`) and the
+  next connection of that pad tries again.
+- The "not a gamepad, ignored" line is written once every five seconds instead of for
+  every phone and television in range on every inquiry.
+
 ## 2.1.10
 
 - **The web page has a pairing button.** `/api/pair` existed but nothing on the page

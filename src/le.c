@@ -281,8 +281,11 @@ static void le_connect(host_t *h, uint8_t type, const uint8_t *addr, db_rec *bon
     h->inquiring = 0;
     // =================================================================
 
-    put16(p, 0x0060);                   /* scan interval */
-    put16(p + 2, 0x0030);               /* scan window */
+    /* 19% of the radio, not 50%. The scan runs whenever a paired pad is not
+     * connected, which with two pads paired and one in use is most of the time;
+     * at half the radio a Classic pad's link was too starved to play with. */
+    put16(p, 0x0100);                   /* scan interval 160 ms */
+    put16(p + 2, 0x0030);               /* scan window 48 ms */
     p[4] = 0;                           /* this address, not the accept list */
     p[5] = type;
     memcpy(p + 6, addr, 6);
