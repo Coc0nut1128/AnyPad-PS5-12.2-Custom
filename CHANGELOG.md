@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.1.16
+
+- **A controller that goes quiet is asked for its full report again.** The loop was
+  measured healthy (`1260 rounds in 5000 ms, worst gap 7 ms`, and feeding the virtual pad
+  took 4 ms of the 5000), yet the pad delivered nothing in whole five-second windows
+  while it had been reporting in its full format. These controllers drop back to their
+  change-only simple report, and re-sending the subcommand brings the full one back; a
+  window with fewer than five frames now triggers exactly that, and says so
+  (`it went quiet; asking for its full report again`).
+- The five-second line no longer shows a stale report id when no frame arrived; it says
+  `nothing at all in 5000 ms` instead, which is what it means.
+
 ## 2.1.15
 
 - **Where the loop's time goes, every five seconds.** A controller's frames are read in

@@ -820,12 +820,32 @@ void init_tick(host_t *h, link_t *l, long now)
 
     if (l->t_stat == 0) l->t_stat = now;
     if (now - l->t_stat >= 5000) {
-        log_line("pad %s: %u frame(s) arrived, %u understood, in %ld ms "
-                 "(last id %#04x, %d byte(s))",
-                 addr_str(l->addr), l->raw_reports, l->parsed_reports,
-                 now - l->t_stat, l->last_rep, l->last_rep_len);
+        if (l->raw_reports)
+            log_line("pad %s: %u frame(s) arrived, %u understood, in %ld ms "
+                     "(last id %#04x, %d byte(s))",
+                     addr_str(l->addr), l->raw_reports, l->parsed_reports,
+                     now - l->t_stat, l->last_rep, l->last_rep_len);
+        else
+            log_line("pad %s: nothing at all in %ld ms", addr_str(l->addr),
+                     now - l->t_stat);
+
+        /* A pad that has gone quiet is asked for its report mode again: these
+         * controllers are known to drop back to their change-only simple report,
+         * which looks exactly like lag, and re-sending the subcommand brings the
+         * full one back. */
+        if (l->raw_reports < 5 && l->prof->init_report && l->init_done) {
+            log_line("pad %s: it went quiet; asking for its full report again",
+                     addr_str(l->addr));
+            l->init_done = 0;
+            l->init_step = 0;
+            l->init_rounds = 0;
+            l->full = 0;
+            l->t_init = 0;
+        }
         l->raw_reports = 0;
         l->parsed_reports = 0;
+        l->last_rep = 0;
+        l->last_rep_len = 0;
         l->t_stat = now;
     }
 
