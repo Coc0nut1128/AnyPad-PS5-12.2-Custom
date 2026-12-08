@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.1.28
+
+- **How often to write to a pad is now a setting**, `/data/anypad/keepalive_ms` (0: never,
+  at most 1000), and the default is 100 ms rather than the 16 ms that was guessed at. A
+  real console writes continuously and 1 s measured better than nothing, but 60 Hz was
+  never tested and writing that fast to a shared radio is not something to ship blind.
+- A pad whose stored key it no longer accepts is forgotten, and the log says what to do
+  (`put the pad in pairing mode to pair again`); the connection that failed that way never
+  reached the point where anything is written to the pad, so the two are unrelated.
+
 ## 2.1.27
 
 - **The pad is written to at 60 Hz, the way the console it was made for does.** Removing

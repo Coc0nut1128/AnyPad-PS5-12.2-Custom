@@ -75,7 +75,7 @@
  * behaves as if it were waiting for that: left alone it hands over its reports in
  * bursts and stops in between, and a faster stream of output reports was measured
  * to make it report more, not less. */
-#define VPAD_KEEPALIVE_MS 16
+#define VPAD_KEEPALIVE_MS 100
 
 #define T_CONN_TIMEOUT 20000    /* paging a pad */
 
