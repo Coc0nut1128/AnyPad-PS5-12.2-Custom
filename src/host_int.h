@@ -70,7 +70,8 @@
 #define T_SELF_CHANNELS 1200    /* ... and open its own HID channels */
 #define T_INTR_AFTER     500    /* interrupt channel after control */
 /* How often a pad is asked, while connected, to keep using its full report. */
-#define VPAD_REWAKE_MS 2000
+#define VPAD_REWAKE_MS 4000     /* a pad that has to be reminded with a subcommand */
+#define VPAD_KEEPALIVE_MS 1000  /* a pad that only needs to hear from us */
 
 #define T_CONN_TIMEOUT 20000    /* paging a pad */
 

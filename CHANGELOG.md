@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.1.21
+
+- **The reminder no longer asks the pad for an answer.** Sending one subcommand every two
+  seconds instead of four tripled the frame rate (17-48 frames per five seconds became
+  74-162) and cut the longest silence from 1000-1900 ms to 235-817 ms - which confirms
+  that a pad pauses its report stream while it replies. The Switch Pro's output report
+  0x01 carries rumble data and a subcommand; with no subcommand it is a packet the pad
+  merely receives, so it is now sent every second and the pad keeps streaming without
+  anything to answer. Profiles without such a packet keep the subcommand reminder, now
+  every four seconds instead of two.
+
 ## 2.1.20
 
 - **The periodic reminder is one subcommand instead of four.** 2.1.19's link policy did not

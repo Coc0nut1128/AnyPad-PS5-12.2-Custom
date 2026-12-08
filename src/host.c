@@ -831,7 +831,19 @@ void init_tick(host_t *h, link_t *l, long now)
      * which is exactly the "goes quiet, comes back when asked" cycle a console
      * log showed. The wake-up sequence is therefore repeated while the link is
      * up, not only once it has already gone quiet. */
-    if (l->ready && l->prof->init_report && now - l->t_wake >= VPAD_REWAKE_MS) {
+    if (l->ready && l->prof->keepalive_report &&
+        now - l->t_wake >= VPAD_KEEPALIVE_MS) {
+        unsigned char kb[128];
+        int kn = l->prof->keepalive_report(l->pctx.bytes, &l->out, kb + 1,
+                                           (int)sizeof kb - 1);
+
+        l->t_wake = now;
+        if (kn > 0) send_report(h, l, kb, kn);
+        if (l->rewakes++ < 3)
+            log_line("pad %s: keepalive every %d ms", addr_str(l->addr),
+                     VPAD_KEEPALIVE_MS);
+    } else if (l->ready && l->prof->init_report && !l->prof->keepalive_report &&
+               now - l->t_wake >= VPAD_REWAKE_MS) {
         int first = l->rewakes < 3;
 
         l->rewakes++;
