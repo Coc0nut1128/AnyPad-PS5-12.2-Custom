@@ -27,11 +27,18 @@
 #define EP_ACL_OUT_DEFAULT  0x01
 #define MPS_EVENTS_DEFAULT  16
 
-/* Reads kept pending to win packets from the system's driver. The kernel
- * caps the transfers one process may have open (around 65), so events get
- * buffers sized for the largest event and ACL reads take the rest. */
-#define N_EVENT_RD  40
-#define N_ACL_RD    20
+/* Reads kept pending to win packets from the system's driver. The kernel caps
+ * the transfers one process may have open (around 65), so every one of them is
+ * a share of the packets that arrive.
+ *
+ * The split was 40 events to 20 ACL, which cost about two thirds of a
+ * controller's input: a Switch Pro reporting at its full rate was measured at
+ * twenty frames a second instead of sixty, with no loss anywhere else. Events
+ * are rare - a connection, a command answer, a disconnection - while ACL data
+ * is every frame the pad sends, so the ring is now sixteen events to
+ * forty-four ACL reads. */
+#define N_EVENT_RD  16
+#define N_ACL_RD    44
 #define ACL_BUF     HCI_PKT_MAX
 
 #define X_ACL_OUT   (N_EVENT_RD + N_ACL_RD)

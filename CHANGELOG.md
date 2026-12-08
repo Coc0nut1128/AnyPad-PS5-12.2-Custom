@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.1.22
+
+- **Two thirds of a controller's frames were going to the console's own Bluetooth
+  driver.** The chip is shared with it, and each side gets the packets its pending USB
+  reads happen to catch: the ring was split 40 event reads to 20 ACL reads, so ACL data -
+  every frame a controller sends - had a third of the shares. Measured: a Switch Pro in
+  its full report, which sends about sixty frames a second, delivered twenty. Events are
+  rare, so the ring is now 16 events to 44 ACL reads.
+- The keepalive packet is answered after all (`5 ack` per window), so every reminder
+  costs the pad a pause of about 350 ms even without a subcommand; that is the next
+  thing to tune once the frames themselves arrive.
+
 ## 2.1.21
 
 - **The reminder no longer asks the pad for an answer.** Sending one subcommand every two
