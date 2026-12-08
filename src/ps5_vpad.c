@@ -120,6 +120,7 @@ typedef struct {
     int ps_active;              /* a frame with PS went out and the release is still to be sent */
     int      has_last;          /* `last` holds a frame the pad really sent */
     long     last_send;         /* ms; when it was fed, however that happened */
+    int      added;             /* the device has been created already */
     long     retry_at;          /* do not try to identify before this */
     int      warned;            /* the user has been told about the wait */
     long     warn_at;           /* when it was last written to the log */
@@ -213,6 +214,72 @@ static int log_source_open(int why[2])
         return fd;
     }
     why[1] = errno;
+    return -1;
+}
+
+/* ---- finding the device without the kernel log ----------------------------
+ *
+ * The device id a virtual pad is born with is only announced in the kernel log,
+ * and that log has exactly one reader: another payload holding it means no
+ * virtual pad can be created at all. Every id this console has handed out reads
+ * as 0x?030d - a counter in the upper bits and a fixed tag - so the device can
+ * be found by asking which id accepts an input frame. Ids that answered before
+ * the device was created are remembered and skipped, so a device left behind by
+ * an earlier run is never mistaken for the new one.
+ *
+ * /data/anypad/no_probe turns this off. */
+
+#define VPAD_PROBE_TOP 0x40                     /* 0x0..0x3f, as seen in logs */
+#define VPAD_PROBE_SEEN 8
+
+static int32_t g_seen[VPAD_PROBE_SEEN];
+static int     g_seen_n;
+
+static void probe_frame(ScePadData *d)
+{
+    memset(d, 0, sizeof *d);
+    d->lx = d->ly = d->rx = d->ry = 128;        /* centred and harmless */
+    d->orientation[3] = 1.0f;
+    d->connected = 1;
+    d->connectedCount = 1;
+}
+
+/* Collect the ids that take a frame right now. */
+static void probe_collect(int32_t *out, int *n)
+{
+    ScePadData d;
+    int i;
+
+    *n = 0;
+    probe_frame(&d);
+    for (i = 0; i < VPAD_PROBE_TOP && *n < VPAD_PROBE_SEEN; i++) {
+        int32_t id = (int32_t)((i << 16) | 0x030D);
+
+        if (scePadVirtualDeviceInsertData(id, &d) == 0) out[(*n)++] = id;
+    }
+}
+
+static int probe_known(int32_t id)
+{
+    int i;
+
+    for (i = 0; i < g_seen_n; i++) if (g_seen[i] == id) return 1;
+    return 0;
+}
+
+/* The id that started answering after the device was created. */
+static int32_t probe_new_device(void)
+{
+    ScePadData d;
+    int i;
+
+    probe_frame(&d);
+    for (i = 0; i < VPAD_PROBE_TOP; i++) {
+        int32_t id = (int32_t)((i << 16) | 0x030D);
+
+        if (probe_known(id)) continue;
+        if (scePadVirtualDeviceInsertData(id, &d) == 0) return id;
+    }
     return -1;
 }
 
@@ -514,7 +581,7 @@ static void start_identification(int slot)
         int why[2];
 
         g_log_fd = log_source_open(why);
-        if (g_log_fd < 0) {
+        if (g_log_fd < 0 && access("/data/anypad/no_probe", F_OK) == 0) {
             /* The device id of a virtual pad is only announced in the console's
              * kernel log, and that is single-reader: another payload, or a log
              * viewer, may be holding it. Try again shortly rather than failing
@@ -538,21 +605,57 @@ static void start_identification(int slot)
             }
             return;                     /* stays queued, tried again later */
         }
-        g_slot[slot].warned = 0;
+        if (g_log_fd < 0) {
+            g_slot[slot].warned = 0;
+            if (!g_slot[slot].added) {
+                /* Remember what already answers, then create the device and
+                 * look for the id that starts answering: that one is ours. */
+                probe_collect(g_seen, &g_seen_n);
+                log_line("slot %d: no kernel log (port 3232 errno %d, /dev/klog "
+                         "errno %d); looking for the device by probing",
+                         slot, why[0], why[1]);
+            }
+        } else {
+            g_slot[slot].warned = 0;
+        }
     }
     log_source_read();                  /* what came before is not ours */
     g_matches = 0;
     g_match_dev = 0;
 
     /* The parameter block as the PS5 accepts it: size 32, user 1,
-     * the rest marked so that a call writing into it shows in the log. */
-    for (i = 0; i < 8; i++) param[i] = (int32_t)0xDEADBEEF;
-    param[0] = (int32_t)sizeof param;
-    param[1] = 1;
-    r = scePadVirtualDeviceAddDevice(param, VIRTUAL_DEVICE_DUALSENSE);
-    log_line("slot %d: AddDevice %#x, block %08x %08x %08x %08x %08x %08x", slot, (unsigned)r,
-             (unsigned)param[2], (unsigned)param[3], (unsigned)param[4], (unsigned)param[5],
-             (unsigned)param[6], (unsigned)param[7]);
+     * the rest marked so that a call writing into it shows in the log.
+     * Created once: a retry only looks for the id again, it does not leave a
+     * second device behind. */
+    if (!g_slot[slot].added) {
+        for (i = 0; i < 8; i++) param[i] = (int32_t)0xDEADBEEF;
+        param[0] = (int32_t)sizeof param;
+        param[1] = 1;
+        r = scePadVirtualDeviceAddDevice(param, VIRTUAL_DEVICE_DUALSENSE);
+        g_slot[slot].added = 1;
+        log_line("slot %d: AddDevice %#x, block %08x %08x %08x %08x %08x %08x", slot,
+                 (unsigned)r, (unsigned)param[2], (unsigned)param[3], (unsigned)param[4],
+                 (unsigned)param[5], (unsigned)param[6], (unsigned)param[7]);
+    }
+    if (g_log_fd < 0) {
+        /* 0x803b0006 above means "the assignment screen is pending", not a
+         * failure: the device exists and the console is asking who it is for. */
+        int32_t id = probe_new_device();
+
+        if (id > 0) {
+            log_line("slot %d: device %#x found by probing; virtual pad ready", slot,
+                     (unsigned)id);
+            g_slot[slot].dev = (uint64_t)id;
+            g_slot[slot].handle = id;
+            g_slot[slot].st = VP_READY;
+            generation_bump();
+            return;
+        }
+        log_line("slot %d: the device did not answer the probe; retrying in %d ms",
+                 slot, VPAD_LOG_RETRY_MS);
+        g_slot[slot].retry_at = now_ms() + VPAD_LOG_RETRY_MS;
+        return;                         /* stays queued; a later probe may find it */
+    }
     g_pending = slot;
     g_t_add = now_ms();
     g_slot[slot].st = VP_PENDING;

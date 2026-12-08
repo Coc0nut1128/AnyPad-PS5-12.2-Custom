@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.1.3
+
+- **The virtual pad is now created without the kernel log.** A virtual pad's device id
+  is only announced in the kernel log, and that log has exactly one reader: another
+  payload holding it used to mean no virtual pad at all - the controller connected, the
+  page listed it, and the console never showed the account dialog. When no log source can
+  be opened, the device is created anyway and its id is found by probing: every id this
+  console has handed out reads as `0x?030d`, so the id that starts accepting an input
+  frame after the device is created is ours. Ids that answered before creation are
+  remembered and skipped, so a device left behind by an earlier run is never mistaken for
+  the new one.
+- The device is created once. A failed probe retries the probe alone, every 3 seconds,
+  instead of leaving a second virtual device behind each time.
+- `/data/anypad/no_probe` turns the probing off and restores the old
+  "wait for the log" behaviour.
+- `0x803b0006` from `scePadVirtualDeviceAddDevice` is documented as what it is - "the
+  assignment screen is pending", not a failure. Every console log so far carried it
+  while the device worked.
+
 ## 2.1.1
 
 - **A busy kernel log no longer leaves the pad unusable without a word.** A virtual
