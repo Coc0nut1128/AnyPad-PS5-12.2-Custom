@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.1.5
+
+- **A pad whose stored key no longer matches is now forgotten instead of being turned
+  away for ever.** A Classic pad that reached us (`reconnecting`) but never opened a
+  channel was dropped after 20 seconds, and because the key stayed on file every later
+  attempt failed the same way: the pad looked impossible to connect or pair. The key is
+  now removed at that point, so putting the pad in pairing mode pairs it afresh. The log
+  says so: `it did not accept the key on file; forgetting it`.
+
 ## 2.1.4
 
 - **Virtual devices left behind by earlier runs are removed at start-up.** The console

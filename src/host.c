@@ -1186,7 +1186,19 @@ static void link_step(host_t *h, link_t *l, long now)
         return;
     }
     if (!l->connected) {
-        if (now - l->t_create > T_CONN_TIMEOUT) link_disconnect(h, l, "no connection");
+        if (now - l->t_create > T_CONN_TIMEOUT) {
+            /* The pad reached us but would not open a channel, which in practice
+             * means the link key on file is not the one it holds: reconnecting
+             * with it fails the same way for ever. Forget it, so that the next
+             * time the pad is put in pairing mode it is paired afresh instead of
+             * being turned away again. */
+            if (!l->pairing) {
+                log_line("pad %s: it did not accept the key on file; forgetting it, "
+                         "put the pad in pairing mode to pair again", addr_str(l->addr));
+                db_forget(h, l->addr);
+            }
+            link_disconnect(h, l, "no connection");
+        }
         return;
     }
     if (l->disconnecting) return;

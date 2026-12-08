@@ -1,4 +1,4 @@
-# AnyPad PS5 — 开发交接（2.1.4）
+# AnyPad PS5 — 开发交接（2.1.5）
 
 这份文档给“下一个对话 / 下一个维护者”用：先读完它，再读 `src/vib.c`、`src/vibhook.c`、`src/ps5_vpad.c`。
 文末“排查记录”尤其重要 —— 那里列着**已经被排除的假设**，别再走一遍。
@@ -11,7 +11,7 @@
 - 测试机：PS5 **13.60** + **kstuff-ng v1.01**；手柄：AnyPad 接的一只 LE Xbox 手柄 + 原生 DualSense
 - 加载：Payload Manager，ELF 放 U 盘根目录
 
-## 当前能力（2.1.4）
+## 当前能力（2.1.5）
 
 - **经典马达震动 + handle → 虚拟手柄映射**：游戏调 `scePadSetVibration` 时，把值转发给**它真正想震的那只**手柄。
   一只 AnyPad 手柄 + 原生 DualSense，各自震动、互不干扰（已上机验证，映射判定到最高级）。
@@ -89,6 +89,11 @@
 
 `0x803b0006` **不是失败**，含义是"选账号界面待确认"（社区实现 Ghostpad 的结论），
 设备其实已经创建成功 —— 历次日志里一直如此。
+
+**Classic 手柄"密钥对不上"会永久连不上**：手柄主动发 Connection Request、我们接受，但之后
+通道 20 秒建不起来（`dropped (no connection)`）。原因是 `pads.db` 里的 link key 和手柄持有
+的不一致。2.1.5 起这种超时会**主动删掉该记录**，让手柄进入配对模式后能重新配对
+（日志 `it did not accept the key on file; forgetting it`）。
 
 **虚拟设备槽位是有限的**（社区实现 Ghostpad 里写死 `MAX_SLOTS = 4`）。反复重载/崩溃会留下
 未删除的虚拟设备占住槽位，新设备就建不出来 —— 表现是"手柄连上了但什么都没发生"。
