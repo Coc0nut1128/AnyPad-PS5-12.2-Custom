@@ -380,6 +380,7 @@ static const uint16_t switch_ids[][2] = {
 
 typedef struct {
     uint8_t counter;
+    long last_rumble;               /* the console asks every frame; the pad cannot */
 } switch_ctx;
 
 /* Stick travel from centre the raw values usually reach; factory
@@ -495,6 +496,40 @@ static int switch_subcmd(switch_ctx *c, uint8_t id, const uint8_t *arg, int alen
     return 15 + alen;
 }
 
+/* One side of the rumble data: four bytes, with the amplitude folded into the
+ * two frequency codes' spare bits. Taken from the reference implementation
+ * (hid-nintendo.c, joycon_encode_rumble with joycon_rumble_amplitudes): its table
+ * runs high = 2*i and low = 0x0040 + i/2 with the low value's top bit set on odd
+ * entries, for i from 0 to 100, and at i = 0 gives the documented 00 01 40 40. */
+static void switch_rumble_side(uint8_t *d, int amp)
+{
+    int i = (amp * 100 + 127) / 255;
+
+    d[0] = 0x00;                            /* 320 Hz is 0x0001: its high byte */
+    d[1] = (uint8_t)(0x01 + 2 * i);
+    d[2] = (uint8_t)(0x40 + ((i & 1) ? 0x80 : 0x00));
+    d[3] = (uint8_t)(0x40 + (i >> 1));
+}
+
+/* Output report 0x10 is rumble and nothing else: no subcommand, so nothing to
+ * answer and no CRC. Left takes the strong motor, right the weak one. It is
+ * written at most ten times a second, because this pad stops reporting
+ * altogether when written to thirty or sixty times a second and a game asking
+ * for rumble every frame would do exactly that. */
+static int switch_output(void *ctx, const pad_output *o, uint8_t *b, int max)
+{
+    switch_ctx *c = ctx;
+
+    if (max < 10) return 0;
+    if (c->last_rumble && now_ms() - c->last_rumble < 100) return 0;
+    c->last_rumble = now_ms();
+    b[0] = 0x10;
+    b[1] = c->counter++ & 0x0F;
+    switch_rumble_side(b + 2, o->strong);
+    switch_rumble_side(b + 6, o->weak);
+    return 10;
+}
+
 static int switch_init(void *ctx, int step, const pad_output *o, uint8_t *b, int max)
 {
     static const uint8_t full_mode[1] = { 0x30 };
@@ -522,7 +557,7 @@ static const pad_profile k_profiles[] = {
     { "DualShock 4", IDS(ds4_ids),    ds4_parse,    ds4_output,  ds4_init,    1, 0, NULL },
     { "DualSense",   IDS(ds5_ids),    ds5_parse,    ds5_output,  ds5_init,    1, 0, NULL },
     { "Xbox",        IDS(xbox_ids),   xbox_parse,   xbox_output, NULL,        0, 0, xbox_setup },
-    { "Switch Pro",  IDS(switch_ids), switch_parse, NULL,        switch_init, 1, 0, NULL },
+    { "Switch Pro",  IDS(switch_ids), switch_parse, switch_output, switch_init, 1, 0, NULL },
 };
 
 const pad_profile *profile_find(uint16_t vid, uint16_t pid)

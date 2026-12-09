@@ -98,7 +98,8 @@ existe mientras su mando no puede responder al diálogo de cuenta **congela la c
 A Switch Pro and a clone of it were both tested on a console running 13.60.
 
 **What works.** Pairing, the full 49-byte report, the player light, buttons, both sticks,
-and rumble. Everything the protocol needs is sent correctly, including the CRC-32 that
+and rumble (output report 0x10 with the encoded amplitude/frequency bytes; left takes the
+strong motor, right the weak one). Everything the protocol needs is sent correctly, including the CRC-32 that
 every Switch subcommand carries - without it the pad half-accepts a subcommand and then
 reports in bursts, which is what a very long hunt through this turned out to be.
 

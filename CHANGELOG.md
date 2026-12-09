@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.2.5
+
+- **Switch controllers rumble now.** The profile had no output builder at all
+  (`switch_parse, NULL, switch_init`), so rumble was simply never sent - the log even said
+  `neutral output report not sent`. Rumble is output report **0x10**, which carries the eight
+  encoded bytes and nothing else. The encoding is not a plain amplitude: each side packs a
+  frequency and an amplitude into four bytes, and it was taken from the reference
+  implementation (`hid-nintendo.c`, `joycon_encode_rumble` plus its amplitude table) rather
+  than guessed. Its table turns out to be `high = 2*i` and `low = 0x0040 + i/2` with the top
+  bit set on odd entries, which reproduces the documented neutral `00 01 40 40` exactly, and
+  the encoder here was checked against the reference rows for i = 0..8 and 100.
+- **Rumble is written at most ten times a second.** A game asks for rumble every frame, and
+  this pad stops reporting altogether when written to thirty or sixty times a second.
+
 ## 2.2.4
 
 - **The second virtual device uses a different tag, and both are tried first now.** Two pads
