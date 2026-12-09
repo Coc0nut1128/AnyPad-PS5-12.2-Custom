@@ -90,10 +90,31 @@ existe mientras su mando no puede responder al diálogo de cuenta **congela la c
 
 | USB id | Controller / Mando | Status |
 |---|---|---|
-| `057e:2009` | Nintendo Switch Pro Controller (and pads that emulate it) | 🧪 |
+| `057e:2009` | Nintendo Switch Pro Controller (and pads that emulate it) | ✅ / ⚠️ see below |
 | `057e:2017` | Nintendo Switch Online SNES controller | 🧪 |
 | `057e:2019` | Nintendo Switch Online N64 controller | 🧪 |
 | `057e:201a` | Nintendo Switch Online Mega Drive / Genesis controller | 🧪 |
+
+A Switch Pro and a clone of it were both tested on a console running 13.60.
+
+**What works.** Pairing, the full 49-byte report, the player light, buttons, both sticks,
+and rumble. Everything the protocol needs is sent correctly, including the CRC-32 that
+every Switch subcommand carries - without it the pad half-accepts a subcommand and then
+reports in bursts, which is what a very long hunt through this turned out to be.
+
+**What is not good enough: the report rate of a clone.** The real thing sends about sixty
+frames a second; the clone tested sends about twenty, in bursts, with gaps of 200 to 750
+milliseconds, on a link measured at -8 dBm with nothing else on the radio. The same clone is
+smooth on a PC, where the host writes to it only when the rumble changes; here nothing is
+written to it either, and it still reports slowly. That is the pad's own behaviour and not
+something the console side can fix, so a Switch Pro clone is fine for menus and slow games
+and noticeable in anything that needs quick reactions. A real Nintendo Switch Pro Controller
+has not been tested yet; the protocol support is identical, so it is expected to be fine.
+
+**Don't write to these pads continuously.** Thirty packets a second stopped the clone
+reporting altogether, a hundred times that switched it off, and the console's own seven ACL
+buffers are the reason: subcommands without a valid CRC are never acknowledged, so the
+buffers never drain.
 
 Rumble is not done yet for these. / La vibración aún no está hecha para estos.
 

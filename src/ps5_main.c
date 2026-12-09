@@ -152,43 +152,6 @@ static int g_bt_attempt;                /* Bluetooth tries made in this round */
 static long g_bt_next;                  /* when the next one is due */
 static int g_bt_plain_creds;            /* the chip answered only without raised credentials */
 
-/* Microseconds on the monotonic clock, for measuring the loop. */
-static long now_us(void)
-{
-    struct timespec t;
-
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    return (long)t.tv_sec * 1000000L + t.tv_nsec / 1000;
-}
-
-/* Where the loop's time goes. A controller's frames are only read in
- * host_poll(), so a loop that cannot come round often enough is missing input;
- * this says which part is spending the time. */
-static struct {
-    long host, pad, web, vib;
-    long worst;
-    unsigned loops;
-    long t0;
-} g_prof;
-
-static void prof_tick(long us)
-{
-    if (!g_prof.t0) g_prof.t0 = us;
-    if (us - g_prof.t0 < 5000000) return;
-    {
-        int h0, h1;
-        unsigned other = host_take_other_acl(&h0, &h1);
-
-        log_line("loop: %u round(s) in %ld ms (worst gap %ld ms) - host %ld, pads "
-                 "%ld, web %ld, vib %ld ms; console links %u pkt (%#x, %#x)",
-                 g_prof.loops, (us - g_prof.t0) / 1000, g_prof.worst / 1000,
-                 g_prof.host / 1000, g_prof.pad / 1000, g_prof.web / 1000,
-                 g_prof.vib / 1000, other, h0, h1);
-    }
-    memset(&g_prof, 0, sizeof g_prof);
-    g_prof.t0 = us;
-}
-
 static void on_signal(int sig)
 {
     (void)sig;
@@ -468,39 +431,14 @@ int main(void)
     }
 
     while (!g_stop && !g_web_stop) {
-        static long last_loop;
         long now;
-        long dem;
-
-        /* The loop has to come round every few milliseconds: a controller's frames
-         * are read here and nowhere else, so a stall shows up as missing input. */
-        if (last_loop && now_ms() - last_loop > 100)
-            log_line("main loop was held up for %ld ms", now_ms() - last_loop);
-        last_loop = now_ms();
-        {
-            static long prev;
-            long t = now_us();
-
-            if (prev && t - prev > g_prof.worst) g_prof.worst = t - prev;
-            prev = t;
-            g_prof.loops++;
-            dem = t;
-        }
 
         if (g_host) host_poll(g_host, 4);
         else usleep(4000);
-        g_prof.host += now_us() - dem;
         now = now_ms();
-        dem = now_us();
         web_poll(g_web);
-        g_prof.web += now_us() - dem;
-        dem = now_us();
         if (g_vpad_ok) vpad_poll(now);
-        g_prof.pad += now_us() - dem;
-        dem = now_us();
         vib_poll(now);
-        g_prof.vib += now_us() - dem;
-        prof_tick(now_us());
 
         if (now - last_power >= 200) {
             int ps = power_state();

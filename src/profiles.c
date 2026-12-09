@@ -432,7 +432,6 @@ static int switch_parse(void *ctx, const uint8_t *r, int n, pad_state *st)
         return PARSE_OK;
     }
     if (r[0] != 0x30 || n < 12) return PARSE_NONE;
-    st->seq = r[1];                 /* the pad's own counter, one per report */
 
     if (r[3] & 0x01) b |= PAD_SQUARE;               /* Y */
     if (r[3] & 0x02) b |= PAD_TRIANGLE;             /* X */

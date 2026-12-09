@@ -84,13 +84,13 @@
 #define INQUIRY_WATCHDOG_MS 15000
 
 #define T_STEP_RETRY 3000       /* a pairing step that went unanswered */
+#define T_QUIET_CHECK 5000      /* how long a pad may be silent before it is woken */
 
 
 #define T_CONN_TIMEOUT 20000    /* paging a pad */
 
 #define OP_WRITE_LINK_POLICY 0x080D     /* OGF 0x02, OCF 0x0D */
 #define OP_READ_RSSI         0x1405     /* OGF 0x05, OCF 0x05 */
-#define T_RSSI_MS            2000
 #define T_SETUP_TIMEOUT 30000   /* connection to ready */
 #define T_CHAN_CONNECT  2500
 #define T_CFG_RESEND    1200
@@ -200,25 +200,11 @@ typedef struct {
     int pairing;            /* we found it in pairing mode */
     int pairing_adv;        /* its advertising said it is discoverable */
     int knock;              /* neutral output reports sent while waiting for input */
-    unsigned raw_reports;   /* frames the pad sent, understood or not */
-    unsigned char last_rep;     /* report id of the last frame */
-    int      last_rep_len;
-    unsigned parsed_reports;
+    unsigned raw_reports;   /* frames since the last quiet check */
     long     t_stat;
-    unsigned in_frames;         /* 0x30 reports: the pad's own state */
-    unsigned ack_frames;        /* 0x21: answers to our subcommands */
-    int      seq_first, seq_last, seq_advance;
-    unsigned ontime;            /* frames that followed the previous one on schedule */
-    unsigned f_full, f_simple;  /* reports of the full and the change-only kind */
-    long     pad_ticks;         /* the pad's own elapsed time, from its counter */
-    long     t_rssi;
+    long     t_rssi;            /* the signal strength is read once per connection */
     signed char rssi;
     unsigned rssi_seen;
-    long     t_last_in;         /* when the last 0x30 arrived */
-    long     max_gap;           /* longest silence between two of them */
-    long     t_wake;            /* last time the pad was asked for its full report */
-    unsigned rewakes;
-    int      init_max_step;     /* 0: the whole wake-up; 1: only the report mode */
     long t_create, t_conn;
 
     int auth_sent, auth_ok, enc_sent, enc_on;

@@ -764,34 +764,7 @@ void link_input(host_t *h, link_t *l, const unsigned char *rep, int len)
 
     if (!l->prof || len < 1) return;
     l->raw_reports++;
-    if (rep[0] == 0x30) l->f_full++;
-    else if (rep[0] == 0x3F) l->f_simple++;
-    if (rep[0] == 0x30 || rep[0] == 0x3F) {
-        if (!l->in_frames) {
-            l->seq_first = rep[1];
-        } else {
-            int d = (uint8_t)(rep[1] - l->seq_last);
-
-            l->seq_advance += d;
-            l->pad_ticks += d;
-            /* At its full rate the pad reports every 15 ms and this counter ticks
-             * every 5 ms, so an on-time frame follows the previous one by about
-             * three ticks. A frame that follows a much longer gap is one whose
-             * predecessors were lost. */
-            if (d <= 4) l->ontime++;
-        }
-        l->seq_last = rep[1];
-        if (l->t_last_in && now_ms() - l->t_last_in > l->max_gap)
-            l->max_gap = now_ms() - l->t_last_in;
-        l->t_last_in = now_ms();
-        l->in_frames++;
-    } else if (rep[0] == 0x21) {
-        l->ack_frames++;
-    }
-    l->last_rep = rep[0];
-    l->last_rep_len = len;
     r = l->prof->parse(l->pctx.bytes, rep, len, &l->st);
-    if (r != PARSE_NONE) l->parsed_reports++;
     if (r == PARSE_FULL && !l->full) {
         l->full = 1;
         log_line("pad %s: now reporting in its full format", addr_str(l->addr));
@@ -835,23 +808,6 @@ void link_ready(host_t *h, link_t *l)
              send_output(h, l) ? "sent" : "not sent");
 }
 
-/* A pad may be left in the report it starts with: /data/anypad/switch_simple
- * exists means never ask it for the full one. A clone that is perfectly smooth
- * on a PC, where nothing asks it to change reports, stutters badly here, and
- * this is the switch to tell that apart from everything else. */
-static int may_ask_for_full_report(void)
-{
-    static int cached = -1;
-
-    if (cached < 0) {
-        FILE *f = fopen("/data/anypad/switch_simple", "r");
-
-        cached = f ? 0 : 1;
-        if (f) fclose(f);
-    }
-    return cached;
-}
-
 /* Sends the pad's wake-up sequence one report at a time, and repeats it
  * while the pad has not switched to its full report. */
 void init_tick(host_t *h, link_t *l, long now)
@@ -859,44 +815,13 @@ void init_tick(host_t *h, link_t *l, long now)
     unsigned char buf[128];
     int n;
 
-    /* These controllers want to hear from the host: left alone they drop back to
-     * their change-only report about five seconds after the last subcommand,
-     * which is exactly the "goes quiet, comes back when asked" cycle a console
-     * log showed. The wake-up sequence is therefore repeated while the link is
-     * up, not only once it has already gone quiet. */
-    /* Nothing is written to a pad that is reporting. Measured twice: writing to
-     * this Switch pad thirty times a second stopped it reporting altogether
-     * (nine frames, then none, while a hundred and forty-six packets went out),
-     * and writing to it at two hundred and fifty a second switched it off. A pad
-     * that falls silent is woken by the check below, once every five seconds.
-     */
-
+    /* Nothing is written to a pad that is reporting. Measured: writing to a
+     * Switch pad thirty times a second stopped it reporting altogether, and two
+     * hundred and fifty a second switched it off. One that falls silent is woken
+     * here, once every five seconds. */
     if (l->t_stat == 0) l->t_stat = now;
-    if (now - l->t_stat >= 5000) {
-        /* The pad numbers its own reports, so the advance of that counter over a
-         * window says how many it really sent: a counter that moves much further
-         * than the frames counted here means frames are being lost, not that the
-         * pad is slow. */
-        /* The pad's counter ticks every 5 ms and it reports every 15 ms, so a
-         * reading of about 3 ticks per frame means every frame came through;
-         * anything larger is the share of them we are losing. */
-        /* Two clocks: the pad counts its own five-millisecond ticks, and the
-         * window is five seconds long. If the pad says it sent a second of
-         * reports while five seconds went by here, the frames were held up on
-         * the way rather than never sent - a different fault, in a different
-         * place. */
-        log_line("pad %s: %u input frame(s) (%u full, %u simple, %u ack), %u on "
-                 "time, longest silence %ld ms, pad sent %ld ms of it, signal "
-                 "%d dBm, in %ld ms", addr_str(l->addr), l->in_frames, l->f_full,
-                 l->f_simple, l->ack_frames, l->ontime, l->max_gap,
-                 l->pad_ticks * 5, (int)l->rssi, now - l->t_stat);
-
-        /* A pad that has gone quiet is asked for its report mode again: these
-         * controllers are known to drop back to their change-only simple report,
-         * which looks exactly like lag, and re-sending the subcommand brings the
-         * full one back. */
-        if (l->raw_reports < 5 && l->prof->init_report && l->init_done &&
-            may_ask_for_full_report()) {
+    if (now - l->t_stat >= T_QUIET_CHECK) {
+        if (l->raw_reports < 5 && l->prof->init_report && l->init_done) {
             log_line("pad %s: it went quiet; asking for its full report again",
                      addr_str(l->addr));
             l->init_done = 0;
@@ -906,22 +831,11 @@ void init_tick(host_t *h, link_t *l, long now)
             l->t_init = 0;
         }
         l->raw_reports = 0;
-        l->parsed_reports = 0;
-        l->in_frames = 0;
-        l->ack_frames = 0;
-        l->seq_advance = 0;
-        l->ontime = 0;
-        l->f_full = 0;
-        l->f_simple = 0;
-        l->pad_ticks = 0;
-        l->seq_last = 0;
-        l->max_gap = 0;
-        l->last_rep = 0;
-        l->last_rep_len = 0;
         l->t_stat = now;
     }
 
-    if (l->ready && now - l->t_rssi >= T_RSSI_MS) {
+    /* Once, when the link comes up, the signal strength is worth knowing. */
+    if (l->ready && l->t_rssi == 0) {
         unsigned char rq[2];
 
         l->t_rssi = now;
@@ -942,11 +856,6 @@ void init_tick(host_t *h, link_t *l, long now)
     }
 
     if (l->init_done || !l->prof->init_report) return;
-    if (!may_ask_for_full_report()) {           /* leave it in its own report */
-        l->init_done = 1;
-        return;
-    }
-    if (!l->init_done && l->init_step == 0 && l->rewakes == 0) l->init_max_step = 0;
 
     if (l->init_step < 0) {                     /* between rounds */
         if (l->full) l->init_done = 1;
@@ -955,15 +864,12 @@ void init_tick(host_t *h, link_t *l, long now)
     }
     if (now - l->t_init < T_INIT_STEP) return;
 
-    n = l->prof->init_report(l->pctx.bytes, l->init_step, &l->out, buf + 1, (int)sizeof buf - 1);
+    n = l->prof->init_report(l->pctx.bytes, l->init_step, &l->out, buf + 1,
+                             (int)sizeof buf - 1);
     if (n > 0) {
         send_report(h, l, buf, n);
         l->init_step++;
         l->t_init = now;
-        if (l->init_max_step && l->init_step >= l->init_max_step) {
-            l->init_done = 1;
-            l->init_step = 0;
-        }
         return;
     }
     l->init_rounds++;
@@ -998,19 +904,6 @@ static void on_frame(host_t *h, link_t *l, unsigned cid, const unsigned char *d,
     else on_hid(h, l, c, d, len);
 }
 
-static unsigned g_other_acl;
-static int g_other_handles[2];
-
-unsigned host_take_other_acl(int *handle0, int *handle1)
-{
-    unsigned n = g_other_acl;
-
-    *handle0 = g_other_handles[0];
-    *handle1 = g_other_handles[1];
-    g_other_acl = 0;
-    return n;
-}
-
 static void on_acl(host_t *h, const unsigned char *pkt, int len)
 {
     unsigned hdr;
@@ -1022,19 +915,6 @@ static void on_acl(host_t *h, const unsigned char *pkt, int len)
     pb = (int)(hdr >> 12) & 3;
     dlen = (int)le16(pkt + 2);
     l = link_by_handle(h, hdr);
-
-    /* A handle that is not one of ours belongs to a link the console's own
-     * driver opened on this chip - a DualSense, most likely. Its packets are
-     * handed to us all the same, and counting them says how much of the radio
-     * is being used by something we do not control. */
-    if (!l) {
-        g_other_acl++;
-        if (!g_other_handles[0] || (g_other_handles[0] != (hdr & 0x0FFF) &&
-                                    g_other_handles[1] != (hdr & 0x0FFF))) {
-            if (!g_other_handles[0]) g_other_handles[0] = hdr & 0x0FFF;
-            else if (!g_other_handles[1]) g_other_handles[1] = hdr & 0x0FFF;
-        }
-    }
     if (!l || 4 + dlen > len) return;   /* not ours, or cut short */
 
     if (pb == 1) {                      /* continuation */
@@ -1259,7 +1139,7 @@ static void on_event(host_t *h, const unsigned char *ev, int len)
             l = link_by_handle(h, le16(ev + 6));
             if (l) {
                 l->rssi = (signed char)ev[8];
-                if (l->rssi_seen++ < 4)
+                if (!l->rssi_seen++)
                     log_line("pad %s: signal %d dBm", addr_str(l->addr), (int)l->rssi);
             }
         }

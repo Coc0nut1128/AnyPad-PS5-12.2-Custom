@@ -1,5 +1,35 @@
 # Changelog
 
+## 2.2.0
+
+The version to use: everything learned from two days of testing a Switch Pro clone, with
+the instruments that were used to find it taken back out.
+
+- **Fixed: every Switch subcommand now carries its CRC-32.** They had none, so the pad
+  half-accepted them: the report mode did change, and the frames then arrived in bursts.
+  This alone took a Switch pad from about twelve frames a second to about twenty.
+- **Fixed: after the first Classic inquiry nothing was ever looked for again.** The chip
+  does not always say when an inquiry ended, and the next one waited for that. An inquiry
+  that runs fifteen seconds without completing is now cancelled and restarted.
+- **Fixed: authentication and encryption are asked for again** every three seconds while the
+  setup is in progress. A pad that missed one of those commands left the link up and
+  useless until the timeout, which is what "it paired and never connected" looked like.
+- **Fixed: no Classic controller could be found at all** when the log filled with `0x0c`:
+  the LE scan and the inquiry were fighting for the radio. The inquiry is kept running and
+  a refusal backs off two seconds instead of retrying every four milliseconds.
+- **Fixed: heavy input lag while playing.** Searching no longer continues once a controller
+  is connected; the LE scan's window was five times too wide; the device probe gives up
+  after four rounds instead of asking sixty-four ids every three seconds for ever. A "Pair
+  a controller" button adds the second controller when you want one.
+- **Nothing is written to a pad that is reporting.** Writing to the Switch pad thirty times
+  a second stopped it reporting, two hundred and fifty a second switched it off, and a
+  rate setting that allowed either is gone. A pad that falls silent is woken once every
+  five seconds; its signal strength is logged once when it connects.
+- **Removed:** the per-pad five-second statistics, the main-loop profiler, the
+  `keepalive_ms` and `switch_simple` settings, and the counters behind them. A release
+  should not carry the instruments, and a knob that can brick a controller should not
+  exist.
+
 ## 2.1.40
 
 - **The continuous rumble stream is gone again, and this time it is measured twice.** Thirty

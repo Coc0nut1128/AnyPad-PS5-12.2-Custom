@@ -48,10 +48,6 @@ void host_poll(host_t *h, int timeout_ms);
  * a controller is in use unless the user asked to add another. */
 int  host_scan_wanted(const host_t *h);
 
-/* ACL packets seen on the chip that belong to a link opened by the console's own
- * driver, and the handles they used. Reading it resets the count. */
-unsigned host_take_other_acl(int *handle0, int *handle1);
-
 /* host_pair(), but for a request made by the user: scanning then goes on even
  * with controllers connected, so a second one can be added. */
 void host_pair_user(host_t *h, int seconds);
