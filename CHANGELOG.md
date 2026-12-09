@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.1.32
+
+- **Fixed: after the first Classic inquiry nothing was ever looked for again.** The chip
+  does not always report that an inquiry has ended, and the code waited for that report
+  before starting the next one: a console log of a whole minute shows a single
+  `inquiry: started`, one result (a television), and then silence - which is why a pad in
+  pairing mode could not be found at all. An inquiry that has run for fifteen seconds
+  without completing is now cancelled and started again.
+
 ## 2.1.31
 
 - **A switch to leave a pad in the report it starts with: `/data/anypad/switch_simple`.**

@@ -1453,6 +1453,7 @@ static void start_inquiry(host_t *h)
 
     if (send_cmd(h, OP_INQUIRY, inq, 5)) {
         h->inquiring = 1;
+        h->t_inq = now_ms();
         log_line("inquiry: started");
     } else {
         static int fails;
@@ -1560,6 +1561,17 @@ void host_poll(host_t *h, int timeout_ms)
      * controller is connected. */
     if (host_scan_wanted(h) && !h->inquiring && !linking && now >= h->inq_retry_at)
         start_inquiry(h);
+
+    /* The chip does not always say when an inquiry is over. Without this the
+     * flag stays set and no further inquiry is ever started - a console log
+     * showed exactly one "inquiry: started" in a minute of searching, and one
+     * result, after which nothing was ever looked for again. */
+    if (h->inquiring && now - h->t_inq > INQUIRY_WATCHDOG_MS) {
+        log_line("inquiry: no completion %d ms after it started; starting over",
+                 INQUIRY_WATCHDOG_MS);
+        send_cmd(h, OP_INQUIRY_CANCEL, NULL, 0);
+        h->inquiring = 0;
+    }
     if (!host_scan_wanted(h) && h->inquiring) {
         send_cmd(h, OP_INQUIRY_CANCEL, NULL, 0);
         h->inquiring = 0;

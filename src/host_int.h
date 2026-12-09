@@ -80,6 +80,9 @@
  * Every write costs frames, so one a second is the default. */
 #define VPAD_KEEPALIVE_MS 1000
 
+/* An inquiry lasts 10.24 s; past this one is presumed lost. */
+#define INQUIRY_WATCHDOG_MS 15000
+
 #define T_CONN_TIMEOUT 20000    /* paging a pad */
 
 #define OP_WRITE_LINK_POLICY 0x080D     /* OGF 0x02, OCF 0x0D */
@@ -276,6 +279,7 @@ struct host {
 
     long pair_until;
     int  pair_user;                 /* the user asked to pair, not the auto window */
+    long t_inq;                     /* when the inquiry that is running was started */
     long inq_retry_at;              /* an inquiry the chip refused is not repeated at once */
     long inq_log_at;
     int  inq_fails;
