@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.1.33
+
+- **The traffic of the console's own links is counted**, which is the one way to tell whether
+  a connected DualSense is taking turns on the same radio: the chip hands every ACL packet
+  to whoever asks, including those of links opened by the system's driver. The five-second
+  line now ends with `console links 412 pkt (0x040, 0x0)` - packets and handles that are not
+  ours. A number near zero means nothing else is using the radio and the stutter must come
+  from somewhere else.
+
 ## 2.1.32
 
 - **Fixed: after the first Classic inquiry nothing was ever looked for again.** The chip

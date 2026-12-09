@@ -175,10 +175,16 @@ static void prof_tick(long us)
 {
     if (!g_prof.t0) g_prof.t0 = us;
     if (us - g_prof.t0 < 5000000) return;
-    log_line("loop: %u round(s) in %ld ms (worst gap %ld ms) - host %ld, pads %ld, "
-             "web %ld, vib %ld ms", g_prof.loops, (us - g_prof.t0) / 1000,
-             g_prof.worst / 1000, g_prof.host / 1000, g_prof.pad / 1000,
-             g_prof.web / 1000, g_prof.vib / 1000);
+    {
+        int h0, h1;
+        unsigned other = host_take_other_acl(&h0, &h1);
+
+        log_line("loop: %u round(s) in %ld ms (worst gap %ld ms) - host %ld, pads "
+                 "%ld, web %ld, vib %ld ms; console links %u pkt (%#x, %#x)",
+                 g_prof.loops, (us - g_prof.t0) / 1000, g_prof.worst / 1000,
+                 g_prof.host / 1000, g_prof.pad / 1000, g_prof.web / 1000,
+                 g_prof.vib / 1000, other, h0, h1);
+    }
     memset(&g_prof, 0, sizeof g_prof);
     g_prof.t0 = us;
 }

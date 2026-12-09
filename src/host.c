@@ -991,6 +991,19 @@ static void on_frame(host_t *h, link_t *l, unsigned cid, const unsigned char *d,
     else on_hid(h, l, c, d, len);
 }
 
+static unsigned g_other_acl;
+static int g_other_handles[2];
+
+unsigned host_take_other_acl(int *handle0, int *handle1)
+{
+    unsigned n = g_other_acl;
+
+    *handle0 = g_other_handles[0];
+    *handle1 = g_other_handles[1];
+    g_other_acl = 0;
+    return n;
+}
+
 static void on_acl(host_t *h, const unsigned char *pkt, int len)
 {
     unsigned hdr;
@@ -1002,6 +1015,19 @@ static void on_acl(host_t *h, const unsigned char *pkt, int len)
     pb = (int)(hdr >> 12) & 3;
     dlen = (int)le16(pkt + 2);
     l = link_by_handle(h, hdr);
+
+    /* A handle that is not one of ours belongs to a link the console's own
+     * driver opened on this chip - a DualSense, most likely. Its packets are
+     * handed to us all the same, and counting them says how much of the radio
+     * is being used by something we do not control. */
+    if (!l) {
+        g_other_acl++;
+        if (!g_other_handles[0] || (g_other_handles[0] != (hdr & 0x0FFF) &&
+                                    g_other_handles[1] != (hdr & 0x0FFF))) {
+            if (!g_other_handles[0]) g_other_handles[0] = hdr & 0x0FFF;
+            else if (!g_other_handles[1]) g_other_handles[1] = hdr & 0x0FFF;
+        }
+    }
     if (!l || 4 + dlen > len) return;   /* not ours, or cut short */
 
     if (pb == 1) {                      /* continuation */
