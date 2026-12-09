@@ -3,7 +3,10 @@
 ## 2.2.0
 
 The version to use: everything learned from two days of testing a Switch Pro clone, with
-the instruments that were used to find it taken back out.
+the instruments that were used to find it taken back out. `HANDOVER.md` now opens the
+second virtual device question with a five-minute check that says whether it is a console
+limit, an unassigned first pad, or an id that the probe does not cover - before anyone
+touches the code.
 
 - **Fixed: every Switch subcommand now carries its CRC-32.** They had none, so the pad
   half-accepted them: the report mode did change, and the frames then arrived in bursts.
