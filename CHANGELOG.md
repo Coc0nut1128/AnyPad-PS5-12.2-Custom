@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.2.7
+
+- **A pad that drops for a moment no longer takes its virtual pad with it.** The log of a two
+  pad game shows the Xbox pad terminating its own link (`disconnected (reason 0x13)`) and
+  coming back four seconds later, and the virtual pad being deleted the instant it went -
+  `slot 0: virtual DualSense removed`. The console then loses that player's controller
+  mid-game and a rumble meant for it lands on whoever is left, which is what made the
+  vibration feel random. The device is now kept for eight seconds, still publishing its last
+  state, and removed only if the pad does not come back (`link lost; its virtual pad is kept
+  for 8000 ms in case it comes back`).
+- The rumble values themselves were verified correct in the same log: `raw 0000ffff`, then
+  `f4f4`, `e6e6`, `d8d8` - a fade, read from the game's own struct and forwarded.
+
 ## 2.2.6
 
 - **Fixed: vibration could stop working for every controller at once.** It was not the Switch

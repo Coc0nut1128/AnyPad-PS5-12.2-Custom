@@ -213,6 +213,15 @@ static void create_vpad(int slot)
         notify("AnyPad PS5: %s ready to play / 准备就绪", "Controller");
 }
 
+/* A pad that drops is usually back within a few seconds - an Xbox pad
+ * terminated its own link and returned in four. Deleting its virtual pad at that
+ * moment takes the controller away from the game that is using it, and the
+ * player's slot in the console changes under it; a rumble meant for that pad then
+ * lands on whoever is left, which is what "it vibrates at the wrong time" looked
+ * like. The device is kept for this long before it is removed. */
+#define VPAD_GRACE_MS 8000
+static long g_remove_at[HOST_MAX_PADS];
+
 static void on_connect(void *ud, int slot, const pad_info *info)
 {
     char why[64];
@@ -220,6 +229,7 @@ static void on_connect(void *ud, int slot, const pad_info *info)
 
     (void)ud;
     if (slot < 0 || slot >= HOST_MAX_PADS) return;
+    g_remove_at[slot] = 0;                  /* it came back */
     g_connect_at[slot] = now_ms();
     g_first_input_logged[slot] = 0;
     now = vpad_when(info->pairing_adv, why, sizeof why);
@@ -251,9 +261,12 @@ static int web_press_ps(int slot)
 static void on_disconnect(void *ud, int slot)
 {
     (void)ud;
-    g_vpad_created[slot] = 0;
-    vpad_remove(slot);
-    notify("AnyPad PS5: controller %d disconnected / 手柄 %d 已断开", slot + 1, slot + 1);
+    if (slot < 0 || slot >= HOST_MAX_PADS) return;
+    g_remove_at[slot] = now_ms() + VPAD_GRACE_MS;
+    log_line("slot %d: link lost; its virtual pad is kept for %d ms in case it "
+             "comes back", slot, VPAD_GRACE_MS);
+    notify("AnyPad PS5: controller %d lost / 手柄 %d 连接丢失，正在重连",
+           slot + 1, slot + 1);
 }
 
 /* ---- Bluetooth, one try at a time ------------------------------------------ */
@@ -420,6 +433,16 @@ int main(void)
         else usleep(4000);
         now = now_ms();
         web_poll(g_web);
+        {
+            int i;
+
+            for (i = 0; i < HOST_MAX_PADS; i++) {
+                if (!g_remove_at[i] || now < g_remove_at[i]) continue;
+                g_remove_at[i] = 0;
+                g_vpad_created[i] = 0;
+                vpad_remove(i);
+            }
+        }
         if (g_vpad_ok) vpad_poll(now);
         vib_poll(now);
 
