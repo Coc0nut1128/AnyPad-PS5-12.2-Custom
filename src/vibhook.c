@@ -297,13 +297,6 @@ static int map_set(pid_t pid, unsigned handle, int slot, int rank)
 /* How many handles of this process are known to be one of our pads. While it
  * is zero nothing can be told apart yet, and the old "use the only pad"
  * behaviour is kept so that a single-pad setup keeps working. */
-static int map_count_for(pid_t pid)
-{
-    int i, n = 0;
-
-    for (i = 0; i < g_map_n; i++) if (g_map[i].pid == pid) n++;
-    return n;
-}
 
 static int foreign_is(pid_t pid, unsigned handle)
 {
@@ -387,10 +380,15 @@ static int hook_target(pid_t pid, unsigned handle)
     }
     slot = vpad_slot_for_handle(handle);
     if (slot >= 0) return slot;
-    if (map_count_for(pid) == 0 && vpad_live_count() == 1) {
+    /* With one controller in play there is nothing to get wrong, whatever the
+     * mapping table holds. It used to need an *empty* table, but a game whose GOT
+     * slot for scePadOpen no longer pointed at scePadOpen filled it with handles
+     * read from unrelated arguments - `scePadOpen(user 0xffffffff ...)` - and then
+     * every real rumble request was dropped for lack of a mapping. */
+    if (vpad_live_count() == 1) {
         if (g_fallback_logged++ < 5)
-            log_line("vib: pid %d: handle %#x has no mapping yet, using the only virtual pad",
-                     (int)pid, handle);
+            log_line("vib: pid %d: handle %#x is not in the mapping; the only "
+                     "virtual pad is used", (int)pid, handle);
         return vpad_first_live();
     }
     return -1;

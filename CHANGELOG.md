@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.3.2
+
+- **Fixed: rumble was dropped when the handle-to-pad mapping was polluted.** With one
+  controller in play the mapping is not needed at all, but the fallback that used the only
+  virtual pad required an *empty* mapping table, and a game whose GOT slot for `scePadOpen`
+  no longer pointed at `scePadOpen` filled that table with handles read from unrelated
+  arguments - the log shows `scePadOpen(user 0xffffffff, type 0, index 0)` and
+  `scePadOpen(user 0xc72aad8, type -13808, index 144)`, which are not calls any game makes.
+  Every real rumble request then had no mapping and was thrown away: `handle 0x3420900 raw
+  00003333` was read and never forwarded. With one pad live it is now used whatever the
+  table says; two pads still need a real mapping, so a wrong pad is never rumbled.
+
 ## 2.3.1
 
 - **Fixed: the vibration stub could be dropped because its page was already writable
