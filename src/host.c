@@ -864,11 +864,21 @@ void init_tick(host_t *h, link_t *l, long now)
      * which is exactly the "goes quiet, comes back when asked" cycle a console
      * log showed. The wake-up sequence is therefore repeated while the link is
      * up, not only once it has already gone quiet. */
-    /* Nothing is written to a pad that is reporting: every packet it answers is
-     * a packet it stops reporting for, and asking too often overflowed the
-     * controller's buffers and switched the pad off. A pad that falls silent is
-     * woken by the check below, at most once every five seconds.
-     */
+    /* A Switch pad hears from its console continuously, rumble only. Nothing is
+     * written until the pad has switched to its full report, so this never
+     * competes with the wake-up sequence. */
+    if (l->ready && l->full && pads_wants_idle_rumble(l->prof) &&
+        now - l->t_rumble >= VPAD_RUMBLE_MS) {
+        unsigned char kb[32];
+        int kn;
+
+        l->t_rumble = now;
+        kn = pads_idle_rumble(l->pctx.bytes, &l->out, kb + 1, (int)sizeof kb - 1);
+        if (kn > 0) {
+            if (send_report(h, l, kb, kn)) l->rumble_sent++;
+            else l->rumble_dropped++;
+        }
+    }
 
     if (l->t_stat == 0) l->t_stat = now;
     if (now - l->t_stat >= 5000) {
@@ -889,6 +899,9 @@ void init_tick(host_t *h, link_t *l, long now)
                  "%d dBm, in %ld ms", addr_str(l->addr), l->in_frames, l->f_full,
                  l->f_simple, l->ack_frames, l->ontime, l->max_gap,
                  l->pad_ticks * 5, (int)l->rssi, now - l->t_stat);
+        if (l->rumble_sent || l->rumble_dropped)
+            log_line("pad %s: %u rumble packet(s) written, %u dropped",
+                     addr_str(l->addr), l->rumble_sent, l->rumble_dropped);
 
         /* A pad that has gone quiet is asked for its report mode again: these
          * controllers are known to drop back to their change-only simple report,
@@ -913,6 +926,8 @@ void init_tick(host_t *h, link_t *l, long now)
         l->f_full = 0;
         l->f_simple = 0;
         l->pad_ticks = 0;
+        l->rumble_sent = 0;
+        l->rumble_dropped = 0;
         l->seq_last = 0;
         l->max_gap = 0;
         l->last_rep = 0;

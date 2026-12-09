@@ -53,6 +53,11 @@ typedef struct pad_profile {
 
 const pad_profile *profile_find(uint16_t vid, uint16_t pid);
 
+/* A Switch pad expects the host to write to it continuously, as its own console
+ * does; this says whether the profile is one of those, and builds the packet. */
+int  pads_wants_idle_rumble(const pad_profile *p);
+int  pads_idle_rumble(void *ctx, const pad_output *o, uint8_t *buf, int max);
+
 /* Major class 5 (peripheral) with a gamepad or joystick minor class. */
 int profile_class_is_gamepad(uint32_t class_of_device);
 

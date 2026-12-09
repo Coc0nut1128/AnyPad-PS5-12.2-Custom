@@ -515,6 +515,26 @@ static int switch_init(void *ctx, int step, const pad_output *o, uint8_t *b, int
     }
 }
 
+int pads_wants_idle_rumble(const pad_profile *p)
+{
+    return p && p->init_report == switch_init;
+}
+
+/* Output report 0x01 with neutral rumble and no subcommand: what a console
+ * writes between events. It has no CRC because it carries no subcommand. */
+int pads_idle_rumble(void *ctx, const pad_output *o, uint8_t *b, int max)
+{
+    static const uint8_t neutral[8] = { 0x00, 0x01, 0x40, 0x40, 0x00, 0x01, 0x40, 0x40 };
+    switch_ctx *c = ctx;
+
+    (void)o;
+    if (max < 10) return 0;
+    b[0] = 0x01;
+    b[1] = c->counter++ & 0x0F;
+    memcpy(b + 2, neutral, 8);
+    return 10;
+}
+
 /* ---- the table --------------------------------------------------------- */
 
 #define IDS(t) t, (int)(sizeof t / sizeof t[0])

@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.1.39
+
+- **The continuous rumble stream is back, at a fixed thirty times a second and with valid
+  packets behind it.** The experiment that switched a pad off in 2.1.27 was run with
+  subcommands that had no CRC, so the pad never acknowledged them and the controller's
+  seven buffers never drained - the flood was of malformed packets, not of packets. A
+  Switch pad does expect its console to write to it continuously, so a nine-byte rumble
+  report now goes out every 33 ms once the pad has reached its full report, and the log
+  counts what was written and what had to be dropped (`21 rumble packet(s) written,
+  0 dropped`). The rate is a constant, not a setting: the setting is what caused the
+  earlier damage.
+
 ## 2.1.38
 
 - **Two clocks are compared, which separates a slow pad from frames that arrive late.**
