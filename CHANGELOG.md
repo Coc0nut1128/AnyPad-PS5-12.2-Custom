@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.2.2
+
+- **Virtual devices are created one at a time, which is what the console expects.** A log of
+  two connected pads shows both `AddDevice` calls going out together, both assignment screens
+  appearing, and the second device never answering a single id - so the pad holding it moved
+  nothing at the screen. The console assigns one virtual device at a time: until the first is
+  assigned, the second accepts no frames. The next slot now waits
+  (`slot 1: waiting for slot 0 to be assigned first; the console takes them one at a time`)
+  instead of creating a device nobody can use, and once a device answers the log says what to
+  do (`assign this controller in the console now, then the next one can be set up`).
+
 ## 2.2.1
 
 - **Fixed: the second controller never got a virtual pad, and it was only a matter of

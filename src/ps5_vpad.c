@@ -601,11 +601,42 @@ int vpad_add(int slot)
     return 1;
 }
 
+/* The console lets one virtual device be assigned at a time: a second one is
+ * created and shows its own assignment screen, but it does not accept frames
+ * until the first has been assigned, so it looks dead to whoever holds it.
+ * Devices are therefore created one slot at a time - the next one only after
+ * the previous has answered. */
+static int another_slot_is_unassigned(int slot)
+{
+    int i;
+
+    for (i = 0; i < HOST_MAX_PADS; i++) {
+        if (i == slot) continue;
+        if (g_slot[i].st == VP_PENDING) return 1;
+    }
+    return 0;
+}
+
 static void start_identification(int slot)
 {
     int32_t param[8];
     int32_t r;
     int i;
+
+    if (another_slot_is_unassigned(slot)) {
+        if (!g_slot[slot].warned) {
+            int i2;
+
+            g_slot[slot].warned = 1;
+            for (i2 = 0; i2 < HOST_MAX_PADS; i2++) {
+                if (i2 == slot || g_slot[i2].st != VP_PENDING) continue;
+                log_line("slot %d: waiting for slot %d to be assigned first; the "
+                         "console takes them one at a time", slot, i2);
+            }
+        }
+        g_slot[slot].retry_at = now_ms() + VPAD_PROBE_EVERY_MS;
+        return;                                 /* stays queued, nothing created */
+    }
 
     if (g_user == -1) g_user = main_user();     /* signed in since */
     if (g_user == -1) {
@@ -685,6 +716,8 @@ static void start_identification(int slot)
         if (id > 0) {
             log_line("slot %d: device %#x found by probing; virtual pad ready", slot,
                      (unsigned)id);
+            log_line("slot %d: assign this controller in the console now, then the "
+                     "next one can be set up", slot);
             g_slot[slot].dev = (uint64_t)id;
             g_slot[slot].handle = id;
             g_slot[slot].st = VP_READY;
