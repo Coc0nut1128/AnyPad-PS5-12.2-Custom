@@ -275,10 +275,18 @@ static int probe_known(int32_t id)
 }
 
 /* The id that started answering after the device was created. */
-static int32_t probe_new_device(void)
+/* Every virtual device seen on this console has been 0x?030d, but that is one
+ * sample per device and always the first one. A second device may well use a
+ * neighbouring tag, and nothing else in the range is ever answered, so the whole
+ * 0x0300-0x031f band is tried once for a slot that the usual sweep misses. It
+ * costs a couple of thousand calls, once. */
+#define VPAD_TAG_FIRST 0x0300
+#define VPAD_TAG_LAST  0x031F
+
+static int32_t probe_new_device(int wide)
 {
     ScePadData d;
-    int i;
+    int tag, i;
 
     probe_frame(&d);
     for (i = 0; i < VPAD_PROBE_TOP; i++) {
@@ -286,6 +294,16 @@ static int32_t probe_new_device(void)
 
         if (probe_known(id)) continue;
         if (scePadVirtualDeviceInsertData(id, &d) == 0) return id;
+    }
+    if (!wide) return -1;
+    for (tag = VPAD_TAG_FIRST; tag <= VPAD_TAG_LAST; tag++) {
+        if (tag == 0x030D) continue;
+        for (i = 0; i < VPAD_PROBE_TOP; i++) {
+            int32_t id = (int32_t)((i << 16) | tag);
+
+            if (probe_known(id)) continue;
+            if (scePadVirtualDeviceInsertData(id, &d) == 0) return id;
+        }
     }
     return -1;
 }
@@ -711,7 +729,7 @@ static void start_identification(int slot)
     if (g_log_fd < 0) {
         /* 0x803b0006 above means "the assignment screen is pending", not a
          * failure: the device exists and the console is asking who it is for. */
-        int32_t id = probe_new_device();
+        int32_t id = probe_new_device(g_slot[slot].probes == 0);
 
         if (id > 0) {
             log_line("slot %d: device %#x found by probing; virtual pad ready", slot,
@@ -727,7 +745,8 @@ static void start_identification(int slot)
         if (g_slot[slot].probes++ < VPAD_PROBE_TRIES) {
             if (g_slot[slot].probes == 1)
                 log_line("slot %d: the device is not answering yet; it may be "
-                         "waiting for the other controller to be assigned",
+                         "waiting for the other controller to be assigned. The "
+                         "whole 0x0300-0x031f band was swept and nothing answered",
                          slot);
             g_slot[slot].retry_at = now_ms() + VPAD_PROBE_EVERY_MS;
             return;                     /* stays queued; a later probe may find it */

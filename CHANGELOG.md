@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.2.3
+
+- **The whole 0x0300-0x031f tag band is swept once when a device does not answer.** Every
+  virtual device seen so far has been `0x?030d`, but that is always the first one of a
+  session; a second device may use a neighbouring tag and nothing else in the range is ever
+  answered, so a slot that the usual sweep misses now tries every tag in the band, once -
+  a couple of thousand calls, then back to the cheap sweep. The log says whether anything
+  answered: `the device is not answering yet; ... The whole 0x0300-0x031f band was swept and
+  nothing answered`.
+
 ## 2.2.2
 
 - **Virtual devices are created one at a time, which is what the console expects.** A log of
