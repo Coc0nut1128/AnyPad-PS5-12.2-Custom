@@ -283,21 +283,31 @@ static int probe_known(int32_t id)
 #define VPAD_TAG_FIRST 0x0300
 #define VPAD_TAG_LAST  0x031F
 
+/* The tags a device may use. The first device of a session has always been
+ * 0x?030d; a second one was 0x17030c, so the tag is not fixed, but only these
+ * two have ever been seen. */
+static const int k_probe_tags[] = { 0x030D, 0x030C };
+
 static int32_t probe_new_device(int wide)
 {
     ScePadData d;
+    unsigned t;
     int tag, i;
 
     probe_frame(&d);
-    for (i = 0; i < VPAD_PROBE_TOP; i++) {
-        int32_t id = (int32_t)((i << 16) | 0x030D);
+    for (t = 0; t < sizeof k_probe_tags / sizeof k_probe_tags[0]; t++)
+        for (i = 0; i < VPAD_PROBE_TOP; i++) {
+            int32_t id = (int32_t)((i << 16) | k_probe_tags[t]);
 
-        if (probe_known(id)) continue;
-        if (scePadVirtualDeviceInsertData(id, &d) == 0) return id;
-    }
+            if (probe_known(id)) continue;
+            if (scePadVirtualDeviceInsertData(id, &d) == 0) return id;
+        }
+    /* The whole band, once per slot: it costs a couple of thousand calls into
+     * the console's pad manager, which is the one thing here that might disturb
+     * it, so it is not done on every round. */
     if (!wide) return -1;
     for (tag = VPAD_TAG_FIRST; tag <= VPAD_TAG_LAST; tag++) {
-        if (tag == 0x030D) continue;
+        if (tag == 0x030D || tag == 0x030C) continue;
         for (i = 0; i < VPAD_PROBE_TOP; i++) {
             int32_t id = (int32_t)((i << 16) | tag);
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.2.4
+
+- **The second virtual device uses a different tag, and both are tried first now.** Two pads
+  on a console gave `slot 0: device 0x16030d` and `slot 1: device 0x17030c`: the tag is not
+  fixed at `0x030d`, which is why every version before 2.2.3 could only ever find the first
+  device. Both tags are swept before anything else, which is 128 calls instead of the couple
+  of thousand the whole band costs.
+
 ## 2.2.3
 
 - **The whole 0x0300-0x031f tag band is swept once when a device does not answer.** Every

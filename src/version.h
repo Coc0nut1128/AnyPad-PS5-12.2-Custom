@@ -5,6 +5,6 @@
 #ifndef ANYPAD_VERSION_H
 #define ANYPAD_VERSION_H
 
-#define ANYPAD_VERSION "2.2.3"
+#define ANYPAD_VERSION "2.2.4"
 
 #endif
