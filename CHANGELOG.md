@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.1.36
+
+- **Authentication and encryption are asked for again instead of once.** A log shows a pad
+  that paired, stored its key, and then sat there: no `link encrypted`, no events at all,
+  and thirty seconds later `setup did not finish`. Both steps were sent exactly once, so a
+  single missed command or lost answer made the connection useless. Each is now repeated
+  every three seconds (up to the setup timeout) and the log says so
+  (`asking it to encrypt again (2)`), which turns a dead connection into a recoverable one.
+  This is common on cheap pads, and it is why the same controller sometimes connects and
+  sometimes does not.
+
 ## 2.1.35
 
 - **Every Switch subcommand now carries the CRC it has always been missing.** A Switch

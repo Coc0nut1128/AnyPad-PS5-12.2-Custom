@@ -1399,9 +1399,18 @@ static void link_step(host_t *h, link_t *l, long now)
         return;
     }
 
-    /* Authentication and encryption. */
+    /* Authentication and encryption. Both are asked for again every few
+     * seconds: a pad that misses one of these commands, or whose answer is lost,
+     * used to leave the link up and useless until the setup timeout, which is
+     * what "it paired and then never connected" looks like. */
     if (!l->auth_ok) {
-        if (!l->auth_sent && now - l->t_conn >= (l->pairing ? 0 : T_SELF_AUTH)) {
+        long wait = l->auth_tries ? T_STEP_RETRY : (l->pairing ? 0 : T_SELF_AUTH);
+
+        if (now - (l->auth_tries ? l->t_auth_try : l->t_conn) >= wait) {
+            l->t_auth_try = now;
+            if (l->auth_tries++)
+                log_line("pad %s: asking it to authenticate again (%d)",
+                         addr_str(l->addr), l->auth_tries);
             put16(p, l->handle);
             send_cmd(h, OP_AUTH_REQUESTED, p, 2);
             l->auth_sent = 1;
@@ -1409,7 +1418,13 @@ static void link_step(host_t *h, link_t *l, long now)
         return;
     }
     if (!l->enc_on) {
-        if (!l->enc_sent && now - l->t_auth_ok >= (l->pairing ? 0 : T_SELF_ENCRYPT)) {
+        long wait = l->enc_tries ? T_STEP_RETRY : (l->pairing ? 0 : T_SELF_ENCRYPT);
+
+        if (now - (l->enc_tries ? l->t_enc_try : l->t_auth_ok) >= wait) {
+            l->t_enc_try = now;
+            if (l->enc_tries++)
+                log_line("pad %s: asking it to encrypt again (%d)",
+                         addr_str(l->addr), l->enc_tries);
             put16(p, l->handle);
             p[2] = 1;
             send_cmd(h, OP_SET_ENCRYPTION, p, 3);

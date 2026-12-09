@@ -83,6 +83,8 @@
 /* An inquiry lasts 10.24 s; past this one is presumed lost. */
 #define INQUIRY_WATCHDOG_MS 15000
 
+#define T_STEP_RETRY 3000       /* a pairing step that went unanswered */
+
 #define T_CONN_TIMEOUT 20000    /* paging a pad */
 
 #define OP_WRITE_LINK_POLICY 0x080D     /* OGF 0x02, OCF 0x0D */
@@ -219,6 +221,8 @@ typedef struct {
 
     int auth_sent, auth_ok, enc_sent, enc_on;
     long t_auth_ok, t_secure;
+    long t_auth_try, t_enc_try;
+    int auth_tries, enc_tries;
 
     int ids_known;
     uint16_t vid, pid;
