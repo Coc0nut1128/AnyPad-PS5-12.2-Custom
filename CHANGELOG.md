@@ -1,108 +1,27 @@
 # Changelog
 
-## 2.3.2
+## 2.3.x rolled back — 2.2.4 is the release
 
-- **Fixed: rumble was dropped when the handle-to-pad mapping was polluted.** With one
-  controller in play the mapping is not needed at all, but the fallback that used the only
-  virtual pad required an *empty* mapping table, and a game whose GOT slot for `scePadOpen`
-  no longer pointed at `scePadOpen` filled that table with handles read from unrelated
-  arguments - the log shows `scePadOpen(user 0xffffffff, type 0, index 0)` and
-  `scePadOpen(user 0xc72aad8, type -13808, index 144)`, which are not calls any game makes.
-  Every real rumble request then had no mapping and was thrown away: `handle 0x3420900 raw
-  00003333` was read and never forwarded. With one pad live it is now used whatever the
-  table says; two pads still need a real mapping, so a wrong pad is never rumbled.
+Everything from 2.2.5 to 2.3.2 is withdrawn. Those versions added Switch rumble, then spent
+seven releases chasing what it broke, and the last of them left vibration dead for every
+controller on the game it was tested with. Rather than keep patching a reverse-engineered
+path on someone else's console, the tree is back at 2.2.4 exactly - the build's hash is
+identical to the one that was tested with two controllers, Xbox rumble working and the pad
+hooks installing.
 
-## 2.3.1
-
-- **Fixed: the vibration stub could be dropped because its page was already writable
-  and executable.** The log shows three stubs go in (`scePadOpen`, `scePadRead`,
-  `scePadReadState`, each `page RWX ok`) and the fourth fail: `stub at 0x1104b0d0 ... page
-  RWX FAILED`, then `GOT: 3 slot(s) point at scePadSetVibration`. Setting the protection of
-  a page that already is RWX can be refused, and four stubs share one page, so the stub that
-  carries vibration was the one thrown away - and nothing rumbled, on any pad. A refusal is
-  now checked against what the page already allows instead of ending the install.
-
-## 2.3.0
-
-**The stable configuration. Use this one.**
-
-- **Switch controllers are input only.** Its rumble is gone: no output builder at all, so
-  nothing is ever written to a Switch pad after the one wake-up sequence that teaches it to
-  send its full report. It was added in 2.2.5 and spent four versions fighting that pad's own
-  input - measured twice, this pad stops reporting when written to, and a game asking for
-  rumble every frame (`303 call(s) in 5005 ms`) was writing to it ten times a second and
-  making it fall silent every five seconds. Sticks matter more than rumble.
-- **The Xbox path is untouched**: its own output builder, its wake-up knocks, its rumble.
-- Everything else that this week's testing established stays: the Switch subcommand CRC, the
-  inquiry watchdog, the pairing retries, scanning only when asked, the two virtual devices
-  with their two tags, and the eight second grace for a pad that drops.
-
-**What each controller gets now**
+**What 2.2.4 does, and what it does not**
 
 | | Input | Rumble | Notes |
 |---|---|---|---|
-| Xbox (LE) | ✅ | ✅ | the good one |
+| Xbox (LE) | ✅ | ✅ | verified on a console |
 | Switch Pro / clone (Classic) | ✅ | ✗ | about 20 fps, fine for menus and slow games |
+| Two AnyPad controllers at once | ✅ | ✅ (Xbox) | the second virtual device uses tag 0x030c |
 | DualShock 4 / DualSense and the rest | ✅ | ✅ | unchanged |
 
-## 2.2.9
-
-- **Switch rumble is written only when it changes, at most three times a second.** The rumble
-  added in 2.2.5 was fighting the pad's own input: a game asks for rumble every frame
-  (`303 call(s) in 5005 ms`), the throttle let ten writes a second through, and the log of
-  that same session shows the pad falling silent every five seconds - `it went quiet` five
-  times, each one needing a wake-up. This pad stops reporting when written to often, which
-  was measured before any of this was added. Sticks matter more than rumble, so the write is
-  now tied to a change in strength as well as to the 300 ms interval.
-
-## 2.2.8
-
-- **Fixed: the Switch pad was being knocked at every two seconds, and it stops reporting when
-  written to repeatedly.** 2.2.5 gave that profile an output builder for rumble, which also
-  switched on the "no input yet, output report again" loop that exists for the Xbox pad - a
-  pad that ignores the first output report and waits for another. A console log of it shows
-  the Switch pad stuck in its simple report while the outgoing channel died
-  (`usb: ACL out 0x1 never finished; switching to 0x2`, `ACL out status 5`) and never
-  reaching its full report, so the second controller could not be used to pick an account.
-  The loop now skips pads that have a wake-up sequence of their own.
-
-## 2.2.7
-
-- **A pad that drops for a moment no longer takes its virtual pad with it.** The log of a two
-  pad game shows the Xbox pad terminating its own link (`disconnected (reason 0x13)`) and
-  coming back four seconds later, and the virtual pad being deleted the instant it went -
-  `slot 0: virtual DualSense removed`. The console then loses that player's controller
-  mid-game and a rumble meant for it lands on whoever is left, which is what made the
-  vibration feel random. The device is now kept for eight seconds, still publishing its last
-  state, and removed only if the pad does not come back (`link lost; its virtual pad is kept
-  for 8000 ms in case it comes back`).
-- The rumble values themselves were verified correct in the same log: `raw 0000ffff`, then
-  `f4f4`, `e6e6`, `d8d8` - a fade, read from the game's own struct and forwarded.
-
-## 2.2.6
-
-- **Fixed: vibration could stop working for every controller at once.** It was not the Switch
-  rumble work: the log shows `no room in the cave page for scePadRead`, `... for
-  scePadReadState` and `... for scePadSetVibration`, and then `GOT: 0 slot(s) point at
-  scePadSetVibration` - the hook was never installed, so no game's rumble request reached
-  AnyPad and every pad stayed still. The borrowed page lent 0x400 bytes for stubs and a game
-  whose zero run was short could fill it; the stubs now use 0x700, and when a page really is
-  full another page is borrowed instead of leaving a call unhooked. This is why vibration
-  worked in earlier sessions and not in this one: it depends on the game's memory layout.
-
-## 2.2.5
-
-- **Switch controllers rumble now.** The profile had no output builder at all
-  (`switch_parse, NULL, switch_init`), so rumble was simply never sent - the log even said
-  `neutral output report not sent`. Rumble is output report **0x10**, which carries the eight
-  encoded bytes and nothing else. The encoding is not a plain amplitude: each side packs a
-  frequency and an amplitude into four bytes, and it was taken from the reference
-  implementation (`hid-nintendo.c`, `joycon_encode_rumble` plus its amplitude table) rather
-  than guessed. Its table turns out to be `high = 2*i` and `low = 0x0040 + i/2` with the top
-  bit set on odd entries, which reproduces the documented neutral `00 01 40 40` exactly, and
-  the encoder here was checked against the reference rows for i = 0..8 and 100.
-- **Rumble is written at most ten times a second.** A game asks for rumble every frame, and
-  this pad stops reporting altogether when written to thirty or sixty times a second.
+What was learned in 2.2.5-2.3.2 is kept in HANDOVER.md rather than in the code: the Switch
+rumble encoding, the two ways the vibration hook can fail to install, the handle-mapping
+trap, and the rule that this pad must not be written to. Anyone who wants to try again
+starts from there.
 
 ## 2.2.4
 

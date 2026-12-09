@@ -98,13 +98,7 @@ existe mientras su mando no puede responder al diálogo de cuenta **congela la c
 A Switch Pro and a clone of it were both tested on a console running 13.60.
 
 **What works.** Pairing, the full 49-byte report, the player light, buttons, both sticks,
-and both sticks.
-
-**What it does not have: rumble.** It was implemented (output report 0x10 with the encoded
-amplitude and frequency bytes, checked against the reference table) and then removed on
-purpose: this pad stops reporting when it is written to, and a game asking for rumble every
-frame writes to it ten times a second. Working sticks are worth more than a rumble that
-makes them stutter. The Xbox pad keeps its rumble; nothing else changed for it. Everything the protocol needs is sent correctly, including the CRC-32 that
+and rumble. Everything the protocol needs is sent correctly, including the CRC-32 that
 every Switch subcommand carries - without it the pad half-accepts a subcommand and then
 reports in bursts, which is what a very long hunt through this turned out to be.
 

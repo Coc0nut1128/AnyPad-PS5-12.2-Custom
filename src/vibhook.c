@@ -75,18 +75,6 @@ typedef struct {
 
 static vhook g_hook[VIBHOOK_MAX];
 static int   g_hook_n;
-
-/* Whether the page holding `addr` is writable and executable already. Setting the
- * protection of a page that already is can be refused the second time it is
- * asked for, and four stubs share one page: the fourth call failed and the
- * vibration stub was dropped, which left every pad silent. Asking what the page
- * is costs one call and answers the question that matters. */
-static int page_rwx(pid_t pid, long addr)
-{
-    int prot = kernel_get_vmem_protection(pid, addr & ~(long)0xFFF, 1);
-
-    return prot >= 0 && (prot & PROT_EXEC) && (prot & PROT_WRITE);
-}
 static int   g_samples_logged;
 static int   g_logs_logged;
 static int   g_read_logged;
@@ -297,6 +285,13 @@ static int map_set(pid_t pid, unsigned handle, int slot, int rank)
 /* How many handles of this process are known to be one of our pads. While it
  * is zero nothing can be told apart yet, and the old "use the only pad"
  * behaviour is kept so that a single-pad setup keeps working. */
+static int map_count_for(pid_t pid)
+{
+    int i, n = 0;
+
+    for (i = 0; i < g_map_n; i++) if (g_map[i].pid == pid) n++;
+    return n;
+}
 
 static int foreign_is(pid_t pid, unsigned handle)
 {
@@ -380,15 +375,10 @@ static int hook_target(pid_t pid, unsigned handle)
     }
     slot = vpad_slot_for_handle(handle);
     if (slot >= 0) return slot;
-    /* With one controller in play there is nothing to get wrong, whatever the
-     * mapping table holds. It used to need an *empty* table, but a game whose GOT
-     * slot for scePadOpen no longer pointed at scePadOpen filled it with handles
-     * read from unrelated arguments - `scePadOpen(user 0xffffffff ...)` - and then
-     * every real rumble request was dropped for lack of a mapping. */
-    if (vpad_live_count() == 1) {
+    if (map_count_for(pid) == 0 && vpad_live_count() == 1) {
         if (g_fallback_logged++ < 5)
-            log_line("vib: pid %d: handle %#x is not in the mapping; the only "
-                     "virtual pad is used", (int)pid, handle);
+            log_line("vib: pid %d: handle %#x has no mapping yet, using the only virtual pad",
+                     (int)pid, handle);
         return vpad_first_live();
     }
     return -1;
@@ -451,7 +441,7 @@ int vibhook_install_read(pid_t pid, long slot, long orig, long stub,
     if (kernel_proc_copyin(pid, code, stub, (size_t)n) != 0) return 0;
     r = kernel_set_vmem_protection(pid, stub & ~(long)0xFFF, 0x1000,
                                    PROT_READ | PROT_WRITE | PROT_EXEC);
-    if (r != 0 && !page_rwx(pid, stub)) return 0;
+    if (r != 0) return 0;
     if (kernel_proc_copyin(pid, &stub, slot, sizeof stub) != 0) return 0;
     if (kernel_proc_copyout(pid, slot, &now_stub, sizeof now_stub) != 0 ||
         now_stub != stub) return 0;
@@ -487,7 +477,7 @@ int vibhook_install_log(pid_t pid, long slot, long orig, long stub,
     if (kernel_proc_copyin(pid, code, stub, (size_t)n) != 0) return 0;
     r = kernel_set_vmem_protection(pid, stub & ~(long)0xFFF, 0x1000,
                                    PROT_READ | PROT_WRITE | PROT_EXEC);
-    if (r != 0 && !page_rwx(pid, stub)) return 0;
+    if (r != 0) return 0;
     log_line("vib: pid %d: %s stub at %#lx (mailbox %#lx), page RWX ok",
              (int)pid, (tag && *tag) ? tag : "log", stub, mailbox);
     if (kernel_proc_copyin(pid, &stub, slot, sizeof stub) != 0) return 0;
@@ -530,9 +520,8 @@ int vibhook_install(pid_t pid, long slot, long orig, long stub, long mailbox)
     r = kernel_set_vmem_protection(pid, stub & ~(long)0xFFF, 0x1000,
                                    PROT_READ | PROT_WRITE | PROT_EXEC);
     log_line("vib: pid %d: stub at %#lx (mailbox %#lx, %d bytes), page RWX %s",
-             (int)pid, stub, mailbox, n,
-             r == 0 || page_rwx(pid, stub) ? "ok" : "FAILED");
-    if (r != 0 && !page_rwx(pid, stub)) return 0;
+             (int)pid, stub, mailbox, n, r == 0 ? "ok" : "FAILED");
+    if (r != 0) return 0;
 
     if (kernel_proc_copyin(pid, &stub, slot, sizeof stub) != 0) {
         log_line("vib: pid %d: cannot patch the GOT slot (errno %d)", (int)pid, errno);
