@@ -44,6 +44,24 @@ Firmware 12.20 introduces strict security checks that block static `libScePad.sp
 5. **DualSense protection**: a precise PID filter (`0x0CE6`, `0x0DF2`) keeps the payload from hijacking the original DualSense during the scan. DS4 controllers (`0x05C4`, `0x09CC`) are still allowed.
 6. **Log & stability**: the log is overwritten on each start so it cannot fill the disk; a `db_forget` + cooldown avoids `0x0c` retry loops; a controller in pairing mode is paired again instead of being connected with a stale key.
 
+## 🎮 What each controller gets
+
+| Controller | Input | Rumble | Notes |
+|---|---|---|---|
+| **Xbox** (Bluetooth LE) | ✅ | ✅ | the one to use if you have it |
+| **DualShock 4 / DualSense** and the rest | ✅ | ✅ | unchanged from upstream |
+| **Switch Pro and its clones** (Classic) | ✅ | ✗ | **on purpose** - see below |
+
+Two AnyPad controllers can be used together: the second virtual device uses a different
+device tag (`0x030c` instead of `0x?030d`), which is why earlier builds could only ever
+find one. The console assigns one virtual device at a time, so assign the first controller
+before adding the second.
+
+**Switch Pro controllers get no rumble.** It was implemented and withdrawn: that pad stops
+reporting when it is written to, and a game asking for rumble every frame writes to it
+constantly, which makes the sticks stutter. Working sticks are worth more than rumble. The
+research notes for anyone who wants to try again are at the end of `HANDOVER.md`.
+
 ## 📳 Vibration
 
 Classic rumble works for games that call `scePadSetVibration`. The payload finds that
@@ -81,10 +99,13 @@ independently.
 - **Audio haptics** (e.g. Astro Bot) are not covered: those games drive the DualSense
   through the audio path and send nothing to `scePadSetVibration`.
 - **PS4 titles** running through the compatibility layer use a different call path.
-- **Two or more virtual pads**: the mapping is per handle and works for one AnyPad plus
-  one DualSense (verified). With **two or more AnyPad controllers at once** it has not
-  been verified, and the marker-only matching level is skipped once two virtual pads
-  exist. Please open an issue with a log if you try it.
+- **Two or more virtual pads work, with one caveat**: the second virtual device uses the tag
+  `0x030c` and both were verified on a console. The console assigns one virtual device at a
+  time, so the first controller has to be assigned before the second one gets its account
+  screen. A controller that briefly drops (an Xbox pad terminates its own link now and then,
+  `reason 0x13`) takes its virtual pad with it in this version, so the game loses that player
+  until it reconnects; keeping the device alive for a few seconds is the fix and is described
+  in `HANDOVER.md` but is not in this release.
 
 ---
 
