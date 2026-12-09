@@ -85,10 +85,6 @@
 
 #define T_STEP_RETRY 3000       /* a pairing step that went unanswered */
 
-/* A Switch pad expects its console to write rumble data continuously. Thirty
- * times a second is half of what a console does, and the rate is fixed here on
- * purpose: it was a setting once, and the setting is what switched two pads off. */
-#define VPAD_RUMBLE_MS 33
 
 #define T_CONN_TIMEOUT 20000    /* paging a pad */
 
@@ -215,8 +211,6 @@ typedef struct {
     unsigned ontime;            /* frames that followed the previous one on schedule */
     unsigned f_full, f_simple;  /* reports of the full and the change-only kind */
     long     pad_ticks;         /* the pad's own elapsed time, from its counter */
-    long     t_rumble;
-    unsigned rumble_sent, rumble_dropped;
     long     t_rssi;
     signed char rssi;
     unsigned rssi_seen;

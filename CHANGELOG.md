@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.1.40
+
+- **The continuous rumble stream is gone again, and this time it is measured twice.** Thirty
+  packets a second stopped the pad reporting altogether: nine frames in the first window
+  with forty-six answers, then none at all while a hundred and forty-six packets went out
+  in each five seconds. Windows, where the same pad is smooth, writes to it only when the
+  rumble changes - which is what this does now: nothing is written to a pad that is
+  reporting, and one that falls silent is woken once every five seconds. 2.1.37's
+  behaviour is restored.
+
 ## 2.1.39
 
 - **The continuous rumble stream is back, at a fixed thirty times a second and with valid
