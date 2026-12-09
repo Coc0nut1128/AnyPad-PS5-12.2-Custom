@@ -846,9 +846,15 @@ void init_tick(host_t *h, link_t *l, long now)
     /* A pad that has not sent a full report yet may still be waiting for the
      * host to speak first. An Xbox pad ignores a single output report written
      * the moment the link comes up and then stays quiet for over a minute, so
-     * keep knocking for a while before leaving it alone. */
-    if (l->ready && !l->full && l->prof->build_output && l->knock < 15 &&
-        now - l->t_out >= 2000) {
+     * keep knocking for a while before leaving it alone.
+     *
+     * Only pads that have no wake-up sequence of their own: a Switch pad is
+     * already told what to do when the link comes up, and writing to it again
+     * every two seconds makes it stop reporting - a console log of it had the
+     * pad stuck in its simple report while the outgoing channel to it expired
+     * (`usb: ACL out 0x1 never finished`). */
+    if (l->ready && !l->full && l->prof->build_output && !l->prof->init_report &&
+        l->knock < 15 && now - l->t_out >= 2000) {
         l->knock++;
         log_line("pad %s: no input yet, output report again (%d)",
                  addr_str(l->addr), l->knock);

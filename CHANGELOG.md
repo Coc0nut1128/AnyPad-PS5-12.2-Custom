@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.2.8
+
+- **Fixed: the Switch pad was being knocked at every two seconds, and it stops reporting when
+  written to repeatedly.** 2.2.5 gave that profile an output builder for rumble, which also
+  switched on the "no input yet, output report again" loop that exists for the Xbox pad - a
+  pad that ignores the first output report and waits for another. A console log of it shows
+  the Switch pad stuck in its simple report while the outgoing channel died
+  (`usb: ACL out 0x1 never finished; switching to 0x2`, `ACL out status 5`) and never
+  reaching its full report, so the second controller could not be used to pick an account.
+  The loop now skips pads that have a wake-up sequence of their own.
+
 ## 2.2.7
 
 - **A pad that drops for a moment no longer takes its virtual pad with it.** The log of a two
