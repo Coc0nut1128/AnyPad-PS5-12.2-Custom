@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.2.9
+
+- **Switch rumble is written only when it changes, at most three times a second.** The rumble
+  added in 2.2.5 was fighting the pad's own input: a game asks for rumble every frame
+  (`303 call(s) in 5005 ms`), the throttle let ten writes a second through, and the log of
+  that same session shows the pad falling silent every five seconds - `it went quiet` five
+  times, each one needing a wake-up. This pad stops reporting when written to often, which
+  was measured before any of this was added. Sticks matter more than rumble, so the write is
+  now tied to a change in strength as well as to the 300 ms interval.
+
 ## 2.2.8
 
 - **Fixed: the Switch pad was being knocked at every two seconds, and it stops reporting when

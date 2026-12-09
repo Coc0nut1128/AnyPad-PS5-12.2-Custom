@@ -381,6 +381,7 @@ static const uint16_t switch_ids[][2] = {
 typedef struct {
     uint8_t counter;
     long last_rumble;               /* the console asks every frame; the pad cannot */
+    uint8_t last_strong, last_weak;
 } switch_ctx;
 
 /* Stick travel from centre the raw values usually reach; factory
@@ -512,17 +513,25 @@ static void switch_rumble_side(uint8_t *d, int amp)
 }
 
 /* Output report 0x10 is rumble and nothing else: no subcommand, so nothing to
- * answer and no CRC. Left takes the strong motor, right the weak one. It is
- * written at most ten times a second, because this pad stops reporting
- * altogether when written to thirty or sixty times a second and a game asking
- * for rumble every frame would do exactly that. */
+ * answer and no CRC. Left takes the strong motor, right the weak one.
+ *
+ * Written only when the strength actually changes, and at most three times a
+ * second. This pad stops reporting when it is written to often: a console log of
+ * a game asking for rumble every frame shows it falling silent every five
+ * seconds with the rumble being written ten times a second in between. Rumble is
+ * worth less than working sticks. */
+#define SWITCH_RUMBLE_MS 300
+
 static int switch_output(void *ctx, const pad_output *o, uint8_t *b, int max)
 {
     switch_ctx *c = ctx;
 
     if (max < 10) return 0;
-    if (c->last_rumble && now_ms() - c->last_rumble < 100) return 0;
+    if (o->strong == c->last_strong && o->weak == c->last_weak) return 0;
+    if (c->last_rumble && now_ms() - c->last_rumble < SWITCH_RUMBLE_MS) return 0;
     c->last_rumble = now_ms();
+    c->last_strong = o->strong;
+    c->last_weak = o->weak;
     b[0] = 0x10;
     b[1] = c->counter++ & 0x0F;
     switch_rumble_side(b + 2, o->strong);
