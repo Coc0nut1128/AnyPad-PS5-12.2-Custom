@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.1.34
+
+- **The link's signal strength is read and logged.** 2.1.33 showed no other link using
+  the radio at all (`console links 0 pkt (0, 0)` in every window), so the stutter is not
+  somebody else taking turns on the chip; what is left is the link to this pad itself, and
+  the pad does go silent for up to three seconds. `HCI_Read_RSSI` is asked for every two
+  seconds and the answer goes into the five-second line
+  (`longest silence 1384 ms, signal -62 dBm`), which says whether the frames are late
+  because the radio path is weak or for another reason.
+
 ## 2.1.33
 
 - **The traffic of the console's own links is counted**, which is the one way to tell whether

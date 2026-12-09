@@ -86,6 +86,8 @@
 #define T_CONN_TIMEOUT 20000    /* paging a pad */
 
 #define OP_WRITE_LINK_POLICY 0x080D     /* OGF 0x02, OCF 0x0D */
+#define OP_READ_RSSI         0x1405     /* OGF 0x05, OCF 0x05 */
+#define T_RSSI_MS            2000
 #define T_SETUP_TIMEOUT 30000   /* connection to ready */
 #define T_CHAN_CONNECT  2500
 #define T_CFG_RESEND    1200
@@ -205,6 +207,9 @@ typedef struct {
     int      seq_first, seq_last, seq_advance;
     unsigned ontime;            /* frames that followed the previous one on schedule */
     unsigned f_full, f_simple;  /* reports of the full and the change-only kind */
+    long     t_rssi;
+    signed char rssi;
+    unsigned rssi_seen;
     long     t_last_in;         /* when the last 0x30 arrived */
     long     max_gap;           /* longest silence between two of them */
     long     t_wake;            /* last time the pad was asked for its full report */

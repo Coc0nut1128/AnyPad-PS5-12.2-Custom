@@ -889,9 +889,10 @@ void init_tick(host_t *h, link_t *l, long now)
          * reading of about 3 ticks per frame means every frame came through;
          * anything larger is the share of them we are losing. */
         log_line("pad %s: %u input frame(s) (%u full, %u simple, %u ack), %u on "
-                 "time, longest silence %ld ms, in %ld ms", addr_str(l->addr),
-                 l->in_frames, l->f_full, l->f_simple, l->ack_frames, l->ontime,
-                 l->max_gap, now - l->t_stat);
+                 "time, longest silence %ld ms, signal %d dBm, in %ld ms",
+                 addr_str(l->addr), l->in_frames, l->f_full, l->f_simple,
+                 l->ack_frames, l->ontime, l->max_gap, (int)l->rssi,
+                 now - l->t_stat);
 
         /* A pad that has gone quiet is asked for its report mode again: these
          * controllers are known to drop back to their change-only simple report,
@@ -920,6 +921,14 @@ void init_tick(host_t *h, link_t *l, long now)
         l->last_rep = 0;
         l->last_rep_len = 0;
         l->t_stat = now;
+    }
+
+    if (l->ready && now - l->t_rssi >= T_RSSI_MS) {
+        unsigned char rq[2];
+
+        l->t_rssi = now;
+        put16(rq, l->handle);
+        send_cmd(h, OP_READ_RSSI, rq, 2);
     }
 
     /* A pad that has not sent a full report yet may still be waiting for the
@@ -1248,6 +1257,14 @@ static void on_event(host_t *h, const unsigned char *ev, int len)
         h->cc_op = le16(ev + 3);
         h->cc_len = len < (int)sizeof h->cc ? len : (int)sizeof h->cc;
         memcpy(h->cc, ev, (size_t)h->cc_len);
+        if (len >= 9 && h->cc_op == OP_READ_RSSI) {
+            l = link_by_handle(h, le16(ev + 6));
+            if (l) {
+                l->rssi = (signed char)ev[8];
+                if (l->rssi_seen++ < 4)
+                    log_line("pad %s: signal %d dBm", addr_str(l->addr), (int)l->rssi);
+            }
+        }
         break;
 
     case 0x0F:  /* Command Status: status, credits, opcode */
