@@ -232,7 +232,12 @@ static int log_source_open(int why[2])
 
 #define VPAD_PROBE_TOP 0x40                     /* 0x0..0x3f, as seen in logs */
 #define VPAD_PROBE_SEEN 8
-#define VPAD_PROBE_TRIES 4          /* a failed probe is not worth many rounds */
+/* A virtual device that is waiting to be assigned does not answer, and the
+ * console handles one assignment at a time: the second controller's device only
+ * starts answering once the first has been assigned, which took long enough here
+ * that a four-round probe had already given up. Two minutes, then. */
+#define VPAD_PROBE_TRIES 24
+#define VPAD_PROBE_EVERY_MS 5000
 
 static int32_t g_seen[VPAD_PROBE_SEEN];
 static int     g_seen_n;
@@ -687,10 +692,11 @@ static void start_identification(int slot)
             return;
         }
         if (g_slot[slot].probes++ < VPAD_PROBE_TRIES) {
-            log_line("slot %d: the device did not answer the probe (%d of %d); "
-                     "trying again in %d ms", slot, g_slot[slot].probes,
-                     VPAD_PROBE_TRIES, VPAD_LOG_RETRY_MS);
-            g_slot[slot].retry_at = now_ms() + VPAD_LOG_RETRY_MS;
+            if (g_slot[slot].probes == 1)
+                log_line("slot %d: the device is not answering yet; it may be "
+                         "waiting for the other controller to be assigned",
+                         slot);
+            g_slot[slot].retry_at = now_ms() + VPAD_PROBE_EVERY_MS;
             return;                     /* stays queued; a later probe may find it */
         }
         /* Probing costs an InsertData call per id tried, on the same thread that

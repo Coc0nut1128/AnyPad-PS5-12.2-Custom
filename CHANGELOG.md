@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.2.1
+
+- **Fixed: the second controller never got a virtual pad, and it was only a matter of
+  waiting.** A test on a console settled it: both devices are created, the console shows the
+  first controller's assignment screen, and the second device - already created, reported as
+  `AddDevice 0x803b0006`, which means "waiting for assignment" - does not answer until the
+  first one has been assigned. The probe gave up after four rounds, twelve seconds, long
+  before that happened: `no device appeared after 5 probes; 1 id(s) answer: 0xd030d`, and a
+  second assignment screen appeared anyway. It now probes every five seconds for two
+  minutes, so as soon as the first controller is assigned the second is found. Assign the
+  controllers one at a time and this works; it was never a limit on how many virtual devices
+  a console can have.
+- The last of the per-slot report counters (`slot 0: 21 input reports in 189574 ms`) is
+  gone too.
+
 ## 2.2.0
 
 The version to use: everything learned from two days of testing a Switch Pro clone, with
