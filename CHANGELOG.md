@@ -1,5 +1,28 @@
 # Changelog
 
+## 2.3.0
+
+**The stable configuration. Use this one.**
+
+- **Switch controllers are input only.** Its rumble is gone: no output builder at all, so
+  nothing is ever written to a Switch pad after the one wake-up sequence that teaches it to
+  send its full report. It was added in 2.2.5 and spent four versions fighting that pad's own
+  input - measured twice, this pad stops reporting when written to, and a game asking for
+  rumble every frame (`303 call(s) in 5005 ms`) was writing to it ten times a second and
+  making it fall silent every five seconds. Sticks matter more than rumble.
+- **The Xbox path is untouched**: its own output builder, its wake-up knocks, its rumble.
+- Everything else that this week's testing established stays: the Switch subcommand CRC, the
+  inquiry watchdog, the pairing retries, scanning only when asked, the two virtual devices
+  with their two tags, and the eight second grace for a pad that drops.
+
+**What each controller gets now**
+
+| | Input | Rumble | Notes |
+|---|---|---|---|
+| Xbox (LE) | ✅ | ✅ | the good one |
+| Switch Pro / clone (Classic) | ✅ | ✗ | about 20 fps, fine for menus and slow games |
+| DualShock 4 / DualSense and the rest | ✅ | ✅ | unchanged |
+
 ## 2.2.9
 
 - **Switch rumble is written only when it changes, at most three times a second.** The rumble
