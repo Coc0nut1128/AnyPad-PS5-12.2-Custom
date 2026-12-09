@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.2.6
+
+- **Fixed: vibration could stop working for every controller at once.** It was not the Switch
+  rumble work: the log shows `no room in the cave page for scePadRead`, `... for
+  scePadReadState` and `... for scePadSetVibration`, and then `GOT: 0 slot(s) point at
+  scePadSetVibration` - the hook was never installed, so no game's rumble request reached
+  AnyPad and every pad stayed still. The borrowed page lent 0x400 bytes for stubs and a game
+  whose zero run was short could fill it; the stubs now use 0x700, and when a page really is
+  full another page is borrowed instead of leaving a call unhooked. This is why vibration
+  worked in earlier sessions and not in this one: it depends on the game's memory layout.
+
 ## 2.2.5
 
 - **Switch controllers rumble now.** The profile had no output builder at all

@@ -182,7 +182,11 @@ static long g_used[16];
 static int  g_used_n;
 
 /* One borrowed page per process (see find_cave_page). */
-#define CAVE_STUB_AREA   0x400      /* the low end of the page is for stubs */
+/* Stubs live below the mailboxes. The area used to stop at 0x400, which a game
+ * whose page has a short zero run could fill: a console log then showed
+ * "no room in the cave page for scePadSetVibration" and nothing rumbled at all,
+ * for either controller, because the hook was never installed. */
+#define CAVE_STUB_AREA   0x700
 #define CAVE_STUBS       8          /* the five pad calls a game may import, +more */
 #define CAVE_MB_BASE     0x800
 #define CAVE_MB_BYTES    0x100
@@ -482,35 +486,51 @@ static long find_cave_page(pid_t pid, long at)
  * given fixed slots: a page whose zeroes end 100 bytes in still takes a stub,
  * and stopping at the first non-zero byte used to leave the pad with no
  * vibration in games whose spare page is only partly zero. */
-static int cave_alloc(pid_t pid, long at, int need, long *stub, long *mailbox)
+/* One stub and one mailbox in this cave, if it still has room for both. */
+static int cave_try(cave_t *c, pid_t pid, int need, long *stub, long *mailbox)
 {
-    int i, n = -1;
     long off;
 
-    for (i = 0; i < g_cave_n; i++) if (g_cave[i].pid == pid) { n = i; break; }
-    if (n < 0) {
-        long page = find_cave_page(pid, at);
-
-        if (!page || g_cave_n >= (int)(sizeof g_cave / sizeof g_cave[0])) return 0;
-        n = g_cave_n++;
-        g_cave[n].pid = pid;
-        g_cave[n].page = page;
-        g_cave[n].cursor = 0;
-        g_cave[n].stubs = 0;
-        g_cave[n].mbs = 0;
-    }
-    if (g_cave[n].stubs >= CAVE_STUBS || g_cave[n].mbs >= CAVE_MBS) return 0;
-    if (!region_is_zero(pid, g_cave[n].page + CAVE_MB_BASE + g_cave[n].mbs * CAVE_MB_BYTES,
+    if (c->stubs >= CAVE_STUBS || c->mbs >= CAVE_MBS) return 0;
+    if (!region_is_zero(pid, c->page + CAVE_MB_BASE + c->mbs * CAVE_MB_BYTES,
                         CAVE_MB_BYTES))
         return 0;
-    for (off = g_cave[n].cursor; off + need <= CAVE_STUB_AREA; off += 8) {
-        if (!region_is_zero(pid, g_cave[n].page + off, need)) continue;
-        *stub = g_cave[n].page + off;
-        *mailbox = g_cave[n].page + CAVE_MB_BASE + g_cave[n].mbs * CAVE_MB_BYTES;
-        g_cave[n].cursor = off + need;
-        g_cave[n].stubs++;
-        g_cave[n].mbs++;
+    for (off = c->cursor; off + need <= CAVE_STUB_AREA; off += 8) {
+        if (!region_is_zero(pid, c->page + off, need)) continue;
+        *stub = c->page + off;
+        *mailbox = c->page + CAVE_MB_BASE + c->mbs * CAVE_MB_BYTES;
+        c->cursor = off + need;
+        c->stubs++;
+        c->mbs++;
         return 1;
+    }
+    return 0;
+}
+
+static int cave_alloc(pid_t pid, long at, int need, long *stub, long *mailbox)
+{
+    int i;
+
+    for (i = 0; i < g_cave_n; i++)
+        if (g_cave[i].pid == pid && cave_try(&g_cave[i], pid, need, stub, mailbox))
+            return 1;
+
+    /* Every page this process lent is full: borrow another one rather than
+     * leave a pad call unhooked and the controller silent. */
+    if (g_cave_n < (int)(sizeof g_cave / sizeof g_cave[0])) {
+        long page = find_cave_page(pid, at);
+
+        if (page) {
+            cave_t *c = &g_cave[g_cave_n];
+
+            memset(c, 0, sizeof *c);
+            c->pid = pid;
+            c->page = page;
+            if (cave_try(c, pid, need, stub, mailbox)) {
+                g_cave_n++;
+                return 1;
+            }
+        }
     }
     return 0;
 }
