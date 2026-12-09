@@ -209,6 +209,7 @@ typedef struct {
     int      seq_first, seq_last, seq_advance;
     unsigned ontime;            /* frames that followed the previous one on schedule */
     unsigned f_full, f_simple;  /* reports of the full and the change-only kind */
+    long     pad_ticks;         /* the pad's own elapsed time, from its counter */
     long     t_rssi;
     signed char rssi;
     unsigned rssi_seen;

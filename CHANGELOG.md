@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.1.38
+
+- **Two clocks are compared, which separates a slow pad from frames that arrive late.**
+  The pad counts its own five-millisecond ticks and the window is five seconds, so the log
+  now says how much pad time the frames in a window actually covered: `pad sent 980 ms of
+  it`. The same number as the window means the pad really sends that little; a much smaller
+  number means it sent more than we received, and the frames were held up somewhere between
+  the pad and us.
+- Simple reports were tested again with valid packets: every frame arrives on time
+  (`97 of 98`), but the pad only reports when a button changes, so the stick freezes and it
+  is unusable for play. Full reports remain the right mode.
+
 ## 2.1.37
 
 - **The write-rate setting is gone, and so is the periodic write.** With `keepalive_ms`

@@ -773,6 +773,7 @@ void link_input(host_t *h, link_t *l, const unsigned char *rep, int len)
             int d = (uint8_t)(rep[1] - l->seq_last);
 
             l->seq_advance += d;
+            l->pad_ticks += d;
             /* At its full rate the pad reports every 15 ms and this counter ticks
              * every 5 ms, so an on-time frame follows the previous one by about
              * three ticks. A frame that follows a much longer gap is one whose
@@ -878,11 +879,16 @@ void init_tick(host_t *h, link_t *l, long now)
         /* The pad's counter ticks every 5 ms and it reports every 15 ms, so a
          * reading of about 3 ticks per frame means every frame came through;
          * anything larger is the share of them we are losing. */
+        /* Two clocks: the pad counts its own five-millisecond ticks, and the
+         * window is five seconds long. If the pad says it sent a second of
+         * reports while five seconds went by here, the frames were held up on
+         * the way rather than never sent - a different fault, in a different
+         * place. */
         log_line("pad %s: %u input frame(s) (%u full, %u simple, %u ack), %u on "
-                 "time, longest silence %ld ms, signal %d dBm, in %ld ms",
-                 addr_str(l->addr), l->in_frames, l->f_full, l->f_simple,
-                 l->ack_frames, l->ontime, l->max_gap, (int)l->rssi,
-                 now - l->t_stat);
+                 "time, longest silence %ld ms, pad sent %ld ms of it, signal "
+                 "%d dBm, in %ld ms", addr_str(l->addr), l->in_frames, l->f_full,
+                 l->f_simple, l->ack_frames, l->ontime, l->max_gap,
+                 l->pad_ticks * 5, (int)l->rssi, now - l->t_stat);
 
         /* A pad that has gone quiet is asked for its report mode again: these
          * controllers are known to drop back to their change-only simple report,
@@ -906,6 +912,7 @@ void init_tick(host_t *h, link_t *l, long now)
         l->ontime = 0;
         l->f_full = 0;
         l->f_simple = 0;
+        l->pad_ticks = 0;
         l->seq_last = 0;
         l->max_gap = 0;
         l->last_rep = 0;
