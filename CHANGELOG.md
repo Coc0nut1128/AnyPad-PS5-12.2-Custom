@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.3.1
+
+- **Fixed: the vibration stub could be dropped because its page was already writable
+  and executable.** The log shows three stubs go in (`scePadOpen`, `scePadRead`,
+  `scePadReadState`, each `page RWX ok`) and the fourth fail: `stub at 0x1104b0d0 ... page
+  RWX FAILED`, then `GOT: 3 slot(s) point at scePadSetVibration`. Setting the protection of
+  a page that already is RWX can be refused, and four stubs share one page, so the stub that
+  carries vibration was the one thrown away - and nothing rumbled, on any pad. A refusal is
+  now checked against what the page already allows instead of ending the install.
+
 ## 2.3.0
 
 **The stable configuration. Use this one.**

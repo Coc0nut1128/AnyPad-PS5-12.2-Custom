@@ -1,4 +1,4 @@
-# AnyPad PS5 — 开发交接（2.3.0）
+# AnyPad PS5 — 开发交接（2.3.1）
 
 这份文档给“下一个对话 / 下一个维护者”用：先读完它，再读 `src/vib.c`、`src/vibhook.c`、`src/ps5_vpad.c`。
 文末“排查记录”尤其重要 —— 那里列着**已经被排除的假设**，别再走一遍。
@@ -11,7 +11,7 @@
 - 测试机：PS5 **13.60** + **kstuff-ng v1.01**；手柄：AnyPad 接的一只 LE Xbox 手柄 + 原生 DualSense
 - 加载：Payload Manager，ELF 放 U 盘根目录
 
-## 当前能力（2.3.0）
+## 当前能力（2.3.1）
 
 - **经典马达震动 + handle → 虚拟手柄映射**：游戏调 `scePadSetVibration` 时，把值转发给**它真正想震的那只**手柄。
   一只 AnyPad 手柄 + 原生 DualSense，各自震动、互不干扰（已上机验证，映射判定到最高级）。
@@ -155,6 +155,14 @@ slot 1: giving up on this controller for now
 幅度/频率，已对照参考表验证），但四个版本都在和它自己的输入打架：这只手柄被写到 10~30 Hz
 就停止上报，而游戏每帧请求震动（实测 303 次/5 秒）会让我们每秒写十次，结果它每 5 秒静默一次。
 **取舍：摇杆优先于震动。** 如果以后要恢复，必须先解决"写包打断上报"这个固件行为。
+
+**震动钩子有两个"整条失效"的坑，都在安装阶段**（表现都是**所有手柄都不震**）：
+1. `no room in the cave page for scePadSetVibration` —— 借用的页面放不下桩（2.2.6 修：桩区扩到
+   0x700 + 装不下时再借一页）；
+2. `page RWX FAILED` —— 第四个桩设置在**已经是 RWX 的同一页面**上时内核会拒绝（2.3.1 修：
+   失败后回读页面权限，已经是 RW+EXEC 就继续）。
+排查时先看 `GOT: N slot(s) point at scePadSetVibration`：**N=0 或少了**就是安装阶段的问题，
+和手柄无关。
 
 **震动钩子可能因为"代码页空间不足"整条失效**，表现是**所有手柄都不震**（不是手柄问题）。
 日志特征：`no room in the cave page for scePadSetVibration` + `GOT: 0 slot(s) point at
