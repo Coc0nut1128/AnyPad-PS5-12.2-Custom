@@ -482,13 +482,18 @@ static int switch_subcmd(switch_ctx *c, uint8_t id, const uint8_t *arg, int alen
 {
     static const uint8_t neutral[8] = { 0x00, 0x01, 0x40, 0x40, 0x00, 0x01, 0x40, 0x40 };
 
-    if (max < 11 + alen) return 0;
+    if (max < 15 + alen) return 0;
     b[0] = 0x01;
     b[1] = c->counter++ & 0x0F;
     memcpy(b + 2, neutral, 8);
     b[10] = id;
     memcpy(b + 11, arg, (size_t)alen);
-    return 11 + alen;
+    /* Every Switch output report ends with a CRC of itself. Without it the pad
+     * rejects the subcommand, or half-accepts it: the log of a pad asked for its
+     * full report showed the mode change taking effect and the reports then
+     * arriving in bursts, which is what a malformed packet looks like. */
+    crc32_seal_switch(b, 15 + alen);
+    return 15 + alen;
 }
 
 /* Output report 0x01 with neutral rumble and no subcommand. The pad hears from

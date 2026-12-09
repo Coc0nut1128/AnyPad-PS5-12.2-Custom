@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.1.35
+
+- **Every Switch subcommand now carries the CRC it has always been missing.** A Switch
+  output report ends with a CRC-32 of itself (same polynomial as Sony's, seeded
+  0xFFFFFFFF, not inverted, and over the report alone rather than Sony's 0xA2 header).
+  `switch_subcmd()` built eleven bytes and returned: the pad was being sent malformed
+  packets, which it half-accepted - the mode change did take effect, and the reports then
+  arrived in bursts, which is what the last twenty console logs show. The other two
+  profiles had their CRC from the start (`crc32_seal_output`), so only the Switch path was
+  affected. `crc32_seal_switch()` is the Nintendo variant.
+
 ## 2.1.34
 
 - **The link's signal strength is read and logged.** 2.1.33 showed no other link using

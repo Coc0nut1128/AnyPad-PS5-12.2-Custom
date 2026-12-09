@@ -29,6 +29,15 @@ uint32_t crc32_calc(const uint8_t *data, size_t len)
     return ~update(0xFFFFFFFFu, data, len);
 }
 
+void crc32_seal_switch(uint8_t *report, int len)
+{
+    uint32_t crc;
+
+    if (!g_ready) build_table();
+    crc = update(0xFFFFFFFFu, report, (size_t)(len - 4));
+    put32(report + len - 4, crc);
+}
+
 void crc32_seal_output(uint8_t *report, int len)
 {
     static const uint8_t hdr = 0xA2;

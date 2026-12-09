@@ -12,4 +12,9 @@ uint32_t crc32_calc(const uint8_t *data, size_t len);
  * in the report's last four bytes. `len` counts those four bytes. */
 void crc32_seal_output(uint8_t *report, int len);
 
+/* The CRC a Nintendo Switch output report carries: the same polynomial, seeded
+ * with 0xFFFFFFFF and NOT inverted at the end, over the report alone - no 0xA2
+ * header, which is Sony's convention, not Nintendo's. */
+void crc32_seal_switch(uint8_t *report, int len);
+
 #endif
