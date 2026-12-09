@@ -49,10 +49,6 @@ typedef struct pad_profile {
      * that differ. NULL: nothing to prepare. */
     void (*setup)(void *ctx, uint16_t vid, uint16_t pid);
 
-    /* A packet that keeps the pad hearing from the host without asking it for an
-     * answer, for pads that stop sending when spoken to. Returns its length, or
-     * 0 when the profile has none. */
-    int (*keepalive_report)(void *ctx, const pad_output *out, uint8_t *buf, int max);
 } pad_profile;
 
 const pad_profile *profile_find(uint16_t vid, uint16_t pid);

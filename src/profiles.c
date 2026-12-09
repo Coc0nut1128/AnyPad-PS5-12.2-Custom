@@ -496,22 +496,6 @@ static int switch_subcmd(switch_ctx *c, uint8_t id, const uint8_t *arg, int alen
     return 15 + alen;
 }
 
-/* Output report 0x01 with neutral rumble and no subcommand. The pad hears from
- * the host and keeps streaming its full report, and has nothing to answer: a
- * subcommand makes it reply, and its report stream pauses while it does. */
-static int switch_keepalive(void *ctx, const pad_output *o, uint8_t *b, int max)
-{
-    static const uint8_t neutral[8] = { 0x00, 0x01, 0x40, 0x40, 0x00, 0x01, 0x40, 0x40 };
-    switch_ctx *c = ctx;
-
-    (void)o;
-    if (max < 10) return 0;
-    b[0] = 0x01;
-    b[1] = c->counter++ & 0x0F;
-    memcpy(b + 2, neutral, 8);
-    return 10;
-}
-
 static int switch_init(void *ctx, int step, const pad_output *o, uint8_t *b, int max)
 {
     static const uint8_t full_mode[1] = { 0x30 };
@@ -536,12 +520,10 @@ static int switch_init(void *ctx, int step, const pad_output *o, uint8_t *b, int
 #define IDS(t) t, (int)(sizeof t / sizeof t[0])
 
 static const pad_profile k_profiles[] = {
-    { "DualShock 4", IDS(ds4_ids),    ds4_parse,    ds4_output,  ds4_init,    1, 0, NULL, NULL },
-    { "DualSense",   IDS(ds5_ids),    ds5_parse,    ds5_output,  ds5_init,    1, 0, NULL, NULL },
-    { "Xbox",        IDS(xbox_ids),   xbox_parse,   xbox_output, NULL,        0, 0, xbox_setup,
-      NULL },
-    { "Switch Pro",  IDS(switch_ids), switch_parse, NULL,        switch_init, 1, 0, NULL,
-      switch_keepalive },
+    { "DualShock 4", IDS(ds4_ids),    ds4_parse,    ds4_output,  ds4_init,    1, 0, NULL },
+    { "DualSense",   IDS(ds5_ids),    ds5_parse,    ds5_output,  ds5_init,    1, 0, NULL },
+    { "Xbox",        IDS(xbox_ids),   xbox_parse,   xbox_output, NULL,        0, 0, xbox_setup },
+    { "Switch Pro",  IDS(switch_ids), switch_parse, NULL,        switch_init, 1, 0, NULL },
 };
 
 const pad_profile *profile_find(uint16_t vid, uint16_t pid)

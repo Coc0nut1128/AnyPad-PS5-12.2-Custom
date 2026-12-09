@@ -834,8 +834,6 @@ void link_ready(host_t *h, link_t *l)
              send_output(h, l) ? "sent" : "not sent");
 }
 
-static long keepalive_ms(void);
-
 /* A pad may be left in the report it starts with: /data/anypad/switch_simple
  * exists means never ask it for the full one. A clone that is perfectly smooth
  * on a PC, where nothing asks it to change reports, stutters badly here, and
@@ -865,19 +863,11 @@ void init_tick(host_t *h, link_t *l, long now)
      * which is exactly the "goes quiet, comes back when asked" cycle a console
      * log showed. The wake-up sequence is therefore repeated while the link is
      * up, not only once it has already gone quiet. */
-    if (l->ready && l->prof->keepalive_report && may_ask_for_full_report() &&
-        now - l->t_wake >= keepalive_ms()) {
-        unsigned char kb[128];
-        int kn;
-
-        l->t_wake = now;
-        kn = l->prof->keepalive_report(l->pctx.bytes, &l->out, kb + 1,
-                                       (int)sizeof kb - 1);
-        if (kn > 0) send_report(h, l, kb, kn);
-        if (l->rewakes++ < 3)
-            log_line("pad %s: writing to it every %ld ms, like the console it "
-                     "expects", addr_str(l->addr), keepalive_ms());
-    }
+    /* Nothing is written to a pad that is reporting: every packet it answers is
+     * a packet it stops reporting for, and asking too often overflowed the
+     * controller's buffers and switched the pad off. A pad that falls silent is
+     * woken by the check below, at most once every five seconds.
+     */
 
     if (l->t_stat == 0) l->t_stat = now;
     if (now - l->t_stat >= 5000) {
@@ -1517,33 +1507,6 @@ static void start_inquiry(host_t *h)
         static int fails;
         if (fails++ < 5) log_line("inquiry: the command could not be sent");
     }
-}
-
-/* How often to write to a pad that wants to hear from the host. A real console
- * writes continuously; 100 ms is a compromise between that and the 1 s that was
- * measured to work, and /data/anypad/keepalive_ms overrides it (0: never). */
-static long keepalive_ms(void)
-{
-    static long cached;
-    FILE *f;
-    long v;
-
-    if (cached) return cached;
-    v = VPAD_KEEPALIVE_MS;
-    f = fopen("/data/anypad/keepalive_ms", "r");
-    if (f) {
-        if (fscanf(f, "%ld", &v) != 1) v = VPAD_KEEPALIVE_MS;
-        fclose(f);
-        if (v < 0) v = 0;
-        if (v > 1000) v = 1000;
-        /* Writing faster than this was measured to end badly: at 16 ms the pad
-         * answered forty-three times in five seconds, stopped reporting and then
-         * switched itself off, and at 100 ms it lost half the frames that 1000 ms
-         * keeps. The setting can only make the writes slower. */
-        if (v > 0 && v < 200) v = 200;
-    }
-    cached = v ? v : -1;                /* 0 is a valid setting, remember it */
-    return v;
 }
 
 /* Is any pad fully up? */

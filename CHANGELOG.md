@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.1.37
+
+- **The write-rate setting is gone, and so is the periodic write.** With `keepalive_ms`
+  holding `0`, meant to mean "never", the reader cached it as `-1` - which is truthy, so
+  `0` came back as `-1` and the comparison was always true: a packet went out every time
+  round the loop, the controller's buffers filled (`l2cap: no controller buffer free, frame
+  dropped`, hundreds of lines), and the pad switched itself off at the account screen. That
+  is the second time this knob has cost a controller, so the knob and the periodic write
+  behind it are removed. Nothing is written to a pad that is reporting; one that falls
+  silent is woken by the five-second check, at most once every five seconds.
+
 ## 2.1.36
 
 - **Authentication and encryption are asked for again instead of once.** A log shows a pad
